@@ -4,6 +4,10 @@ All notable project changes are recorded here.
 
 ## [Unreleased]
 
+### Integration 1.9.11-beta011 / UI 0.9.11-beta007
+
+- Update the Home Assistant Marketplace icon for light and dark themes.
+
 ### Integration 1.9.11-beta010 / UI 0.9.11-beta007
 
 - Report unknown freshness when the stale flag cannot be tied to a valid snapshot timestamp.

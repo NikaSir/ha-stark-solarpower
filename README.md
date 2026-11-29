@@ -1,6 +1,6 @@
 # Stark SolarPower for Home Assistant
 
-> Beta candidate: **1.9.11-beta010** / UI **0.9.11-beta007**. The Overview uses the NikaS connection and freshness icons on both UPS cards.
+> Beta candidate: **1.9.11-beta011** / UI **0.9.11-beta007**. The Overview uses the NikaS connection and freshness icons on both UPS cards.
 
 ![Stark SolarPower integration icon](custom_components/stark_solarpower/brand/icon.png)
 
