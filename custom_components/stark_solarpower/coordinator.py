@@ -72,6 +72,9 @@ class StarkSolarPowerCoordinator(
         self.extended_values: dict[str, dict[str, Any]] = {}
         self.extended_fetched_at: dict[str, datetime] = {}
         self.extended_errors: dict[str, str | None] = {}
+        self.extended_attempted_at: dict[str, datetime] = {}
+        self._extended_failures: dict[str, int] = {}
+        self._last_extended_session_reset = float("-inf")
 
     async def async_manual_refresh(self) -> bool:
         """Request an immediate account refresh with anti-repeat protection."""
@@ -161,27 +164,71 @@ class StarkSolarPowerCoordinator(
 
         auth_error: SolarPowerAuthError | None = None
         extended_failed = False
+        renew_cloud_session = False
 
         if refresh_extended and devices:
             self._last_extended_refresh = time.monotonic()
             self._force_extended_refresh = False
             fetched_at = datetime.now(tz=UTC)
             for device, result in zip(devices, extended_results, strict=True):
+                self.extended_attempted_at[device.pn] = fetched_at
                 if isinstance(result, dict):
+                    failures = self._extended_failures.pop(device.pn, 0)
                     self.extended_values[device.pn] = result
                     self.extended_fetched_at[device.pn] = fetched_at
                     self.extended_errors[device.pn] = None
+                    if failures:
+                        _LOGGER.info(
+                            "Extended telemetry restored for %s after %s failed polls",
+                            device.name,
+                            failures,
+                        )
                     continue
 
                 extended_failed = True
                 if isinstance(result, SolarPowerAuthError):
                     auth_error = result
-                error_text = str(result)
+                # Vendor/transport errors are already sanitized in the API
+                # client. Never log unexpected exception text: it may contain
+                # an authenticated URL or query signature.
+                error_text = (
+                    str(result)
+                    if isinstance(result, SolarPowerError)
+                    else type(result).__name__
+                )
                 self.extended_errors[device.pn] = error_text
-                _LOGGER.debug(
-                    "Cannot update extended telemetry for %s: %s",
-                    device.name,
-                    error_text,
+                failures = self._extended_failures.get(device.pn, 0) + 1
+                self._extended_failures[device.pn] = failures
+                if failures == 1:
+                    _LOGGER.warning(
+                        "Cannot update extended telemetry for %s: %s",
+                        device.name,
+                        error_text,
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Extended telemetry for %s failed (%s): %s",
+                        device.name,
+                        failures,
+                        error_text,
+                    )
+                # Only a successfully queried primary device can reach this
+                # branch. Repeated detailed failures despite primary success
+                # may indicate a stale vendor session; renew it no more than
+                # once per 30 minutes per account (not per UPS).
+                if failures >= 3:
+                    renew_cloud_session = True
+
+            if (
+                renew_cloud_session
+                and auth_error is None
+                and time.monotonic() - self._last_extended_session_reset >= 1800
+            ):
+                self.api.invalidate_session()
+                self._last_extended_session_reset = time.monotonic()
+                _LOGGER.warning(
+                    "Repeated SolarPower detailed polling failures; renewing "
+                    "the cloud session on the next scheduled request"
                 )
 
             # A failed detailed request should not leave live extended values

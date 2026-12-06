@@ -42,7 +42,8 @@ class PanelScrollBoundaryUiV091Tests(unittest.TestCase):
         self.assertIn('host.removeEventListener("touchmove", moveTouch, true)', self.source)
 
     def test_delivery_versions_and_standard_are_coherent(self) -> None:
-        self.assertEqual(self.integration_manifest["version"], "1.9.11-beta011")
+        self.assertRegex(self.integration_manifest["version"], r"^\d+\.\d+\.\d+(?:-beta\d{3})?$")
+        self.assertIn(self.integration_manifest["version"], self.panel_manifest["header"]["center_control"]["second_line"])
         self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta007")
         self.assertEqual(self.panel_manifest["shell"]["standard_version"], "2.1")
         self.assertEqual(self.panel_manifest["nikas_ui_standard"], "2.2")

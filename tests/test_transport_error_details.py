@@ -6,6 +6,7 @@ import asyncio
 import importlib
 from pathlib import Path
 import sys
+import time
 from types import ModuleType
 import unittest
 from unittest.mock import patch
@@ -99,6 +100,75 @@ class TransportErrorDetailsTests(unittest.TestCase):
 
     def test_invalid_json_is_identified_without_response_body(self):
         self.assert_safe_error(ValueError(f"Invalid JSON at {SECRET_URL}"), "invalid JSON")
+
+
+class ScriptedAuthenticationClient(API.StarkSolarPowerApi):
+    """Simulate a cloud account with a single active shared token."""
+
+    def __init__(self) -> None:
+        super().__init__(FakeSession(FakeResponse()), "user", "password")
+        self.login_calls = 0
+        self.signed_requests: list[str] = []
+        self.reject_old_token = False
+
+    async def async_login(self) -> None:
+        self.login_calls += 1
+        await asyncio.sleep(0)  # Deliberately allow simultaneous login attempts.
+        self._token = f"session-{self.login_calls}"
+        self._secret = "vendor-secret"
+        self._token_valid_until = time.monotonic() + 3600
+
+    async def _get_json(self, query: str):
+        self.signed_requests.append(query)
+        await asyncio.sleep(0)
+        if self.reject_old_token and "token=session-1" in query:
+            return {"err": 16, "desc": "TOKEN EXPIRED"}
+        return {"err": 0, "dat": {}}
+
+
+class SharedTokenRaceTests(unittest.TestCase):
+    def test_simultaneous_ups_requests_only_login_once(self):
+        client = ScriptedAuthenticationClient()
+
+        async def run():
+            await asyncio.gather(
+                client._async_request("querySPDeviceLastData", [("pn", "UPS-1")]),
+                client._async_request("querySPDeviceLastData", [("pn", "UPS-2")]),
+            )
+
+        asyncio.run(run())
+        self.assertEqual(client.login_calls, 1)
+        self.assertEqual(len(client.signed_requests), 2)
+        self.assertTrue(all("token=session-1" in req for req in client.signed_requests))
+
+    def test_simultaneous_expired_token_retries_only_one_login(self):
+        client = ScriptedAuthenticationClient()
+
+        async def run():
+            await client._async_request("initial")
+            client.reject_old_token = True
+            await asyncio.gather(
+                client._async_request("querySPDeviceLastData", [("pn", "UPS-1")]),
+                client._async_request("queryDeviceLastData", [("pn", "UPS-2")]),
+            )
+
+        asyncio.run(run())
+        self.assertEqual(client.login_calls, 2)
+        self.assertTrue(any("token=session-2" in req for req in client.signed_requests))
+
+    def test_cloud_session_invalidation_keeps_https_selected(self):
+        client = ScriptedAuthenticationClient()
+        client._api_url = "https://android.shinemonitor.com/public/"
+
+        async def run():
+            await client._async_request("initial")
+            client.invalidate_session()
+            self.assertIsNone(client._token)
+            self.assertEqual(client.transport_scheme, "https")
+            await client._async_request("after_renewal")
+
+        asyncio.run(run())
+        self.assertEqual(client.login_calls, 2)
 
 
 if __name__ == "__main__":

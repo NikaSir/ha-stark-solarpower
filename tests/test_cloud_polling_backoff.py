@@ -95,6 +95,10 @@ class ScriptedCloud:
         self.results = iter(results)
         self.calls = 0
         self.extended_calls = 0
+        self.session_invalidations = 0
+
+    def invalidate_session(self):
+        self.session_invalidations += 1
 
     async def async_get_snapshot(self, device):
         self.calls += 1
@@ -199,6 +203,138 @@ class CloudPollingBackoffTests(unittest.TestCase):
                     self.assertTrue(await coordinator.async_manual_refresh())
                     self.assertTrue(coordinator.data[device.pn].available)
                     self.assertEqual(api.calls, 2)
+
+        asyncio.run(run())
+
+
+    def test_detailed_poll_renews_session_after_three_failures_and_recovers(self):
+        """A stalled detailed endpoint recovers without unloading the integration."""
+        device = Device("UPS-1", "UPS Интернет")
+        api = ScriptedCloud(device, [snapshot(device)] * 5)
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        clock = [100.0]
+
+        async def flaky_extended(client, device):
+            client.extended_calls += 1
+            if client.extended_calls <= 3:
+                raise COORDINATOR.SolarPowerError("request timed out after 15 seconds")
+            return {"positive_bus_voltage": 374}
+
+        async def run():
+            with (
+                patch.object(COORDINATOR.time, "monotonic", side_effect=lambda: clock[0]),
+                patch.object(COORDINATOR, "async_get_extended_values", flaky_extended),
+                self.assertLogs(COORDINATOR._LOGGER, level="INFO") as logs,
+            ):
+                for tick in (100, 160, 220, 280):
+                    clock[0] = tick
+                    coordinator.data = await coordinator._async_update_data()
+                    self.assertTrue(coordinator.data[device.pn].available)
+                    if tick < 280:
+                        self.assertNotIn(
+                            "ext_positive_bus_voltage",
+                            coordinator.data[device.pn].values,
+                        )
+                self.assertEqual(api.session_invalidations, 1)
+                self.assertEqual(api.extended_calls, 4)
+                self.assertEqual(coordinator._extended_failures.get(device.pn, 0), 0)
+                self.assertIsNone(coordinator.extended_errors[device.pn])
+                self.assertEqual(
+                    coordinator.data[device.pn].values["ext_positive_bus_voltage"],
+                    374,
+                )
+                messages = "\n".join(record.getMessage() for record in logs.records)
+                self.assertIn("Cannot update extended telemetry", messages)
+                self.assertIn("Extended telemetry restored", messages)
+                self.assertIn("renewing the cloud session", messages)
+
+        asyncio.run(run())
+
+    def test_two_failed_ups_trigger_one_account_session_renewal(self):
+        devices = [Device("UPS-1", "UPS Интернет"), Device("UPS-2", "UPS Котел")]
+        results = [snapshot(device) for _ in range(4) for device in devices]
+        api = ScriptedCloud(devices[0], results)
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device for device in devices}
+        clock = [100.0]
+
+        async def unavailable_extended(client, device):
+            client.extended_calls += 1
+            raise COORDINATOR.SolarPowerError("vendor endpoint unavailable")
+
+        async def run():
+            with (
+                patch.object(COORDINATOR.time, "monotonic", side_effect=lambda: clock[0]),
+                patch.object(COORDINATOR, "async_get_extended_values", unavailable_extended),
+                self.assertLogs(COORDINATOR._LOGGER, level="WARNING"),
+            ):
+                for tick in (100, 160, 220, 280):
+                    clock[0] = tick
+                    coordinator.data = await coordinator._async_update_data()
+                self.assertEqual(api.session_invalidations, 1)
+                self.assertEqual(api.extended_calls, 8)
+                for device in devices:
+                    self.assertEqual(coordinator._extended_failures[device.pn], 4)
+                    self.assertFalse(any(
+                        key.startswith("ext_")
+                        for key in coordinator.data[device.pn].values
+                    ))
+
+        asyncio.run(run())
+
+    def test_ten_hour_detailed_outage_retries_without_restart_and_is_throttled(self):
+        device = Device("UPS-1", "UPS Интернет")
+        api = ScriptedCloud(device, [snapshot(device)] * 602)
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        clock = [100.0]
+
+        async def long_outage(client, device):
+            client.extended_calls += 1
+            if client.extended_calls <= 600:
+                raise COORDINATOR.SolarPowerError("detailed endpoint timed out")
+            return {"positive_bus_voltage": 375}
+
+        async def run():
+            with (
+                patch.object(COORDINATOR.time, "monotonic", side_effect=lambda: clock[0]),
+                patch.object(COORDINATOR, "async_get_extended_values", long_outage),
+                self.assertLogs(COORDINATOR._LOGGER, level="WARNING"),
+            ):
+                for minute in range(601):
+                    clock[0] = 100.0 + minute * 60
+                    coordinator.data = await coordinator._async_update_data()
+                self.assertEqual(api.extended_calls, 601)
+                self.assertGreater(api.session_invalidations, 0)
+                self.assertLessEqual(api.session_invalidations, 21)
+                self.assertEqual(
+                    coordinator.data[device.pn].values.get("ext_positive_bus_voltage"), 375
+                )
+                self.assertIsNone(coordinator.extended_errors.get(device.pn))
+
+        asyncio.run(run())
+
+    def test_unexpected_extended_exception_never_exposes_signed_urls(self):
+        device = Device("UPS-1", "UPS Интернет")
+        api = ScriptedCloud(device, [snapshot(device)])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+
+        async def dangerous_error(client, device):
+            raise RuntimeError("https://vendor.invalid/?token=do-not-log&sign=private")
+
+        async def run():
+            with (
+                patch.object(COORDINATOR, "async_get_extended_values", dangerous_error),
+                self.assertLogs(COORDINATOR._LOGGER, level="WARNING") as logs,
+            ):
+                coordinator.data = await coordinator._async_update_data()
+                self.assertEqual(coordinator.extended_errors[device.pn], "RuntimeError")
+                self.assertNotIn(
+                    "do-not-log",
+                    "\n".join(record.getMessage() for record in logs.records),
+                )
 
         asyncio.run(run())
 

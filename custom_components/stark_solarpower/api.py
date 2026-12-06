@@ -178,6 +178,9 @@ class StarkSolarPowerApi:
         self._secret: str | None = None
         self._token_valid_until = 0.0
         self._api_url: str | None = None
+        # Both UPS devices share one vendor token. Serialize login/renewal so
+        # simultaneous requests cannot invalidate each other's credentials.
+        self._login_lock = asyncio.Lock()
 
     @staticmethod
     def _salt() -> str:
@@ -303,6 +306,26 @@ class StarkSolarPowerApi:
         self._secret = secret
         self._token_valid_until = time.monotonic() + max(60, expires_in - 60)
 
+    def invalidate_session(self) -> None:
+        """Expire in-memory credentials without changing the HTTPS transport."""
+        self._token = None
+        self._secret = None
+        self._token_valid_until = 0.0
+
+    async def _async_ensure_authenticated(
+        self, *, failed_token: str | None = None
+    ) -> None:
+        """Ensure concurrent UPS requests use a single valid cloud session."""
+        async with self._login_lock:
+            is_valid = (
+                self._token is not None
+                and self._secret is not None
+                and time.monotonic() < self._token_valid_until
+            )
+            if is_valid and (failed_token is None or self._token != failed_token):
+                return
+            await self.async_login()
+
     async def _async_request(
         self,
         action: str,
@@ -311,22 +334,21 @@ class StarkSolarPowerApi:
         retry_auth: bool = True,
     ) -> dict[str, Any]:
         """Perform one signed, read-only request."""
-        if (
-            self._token is None
-            or self._secret is None
-            or time.monotonic() >= self._token_valid_until
-        ):
-            await self.async_login()
+        await self._async_ensure_authenticated()
 
-        assert self._token is not None
-        assert self._secret is not None
+        # Keep the credentials used for signing together even if another
+        # request renews the shared session while the HTTP call is in flight.
+        token = self._token
+        secret = self._secret
+        assert token is not None
+        assert secret is not None
 
         salt = self._salt()
         base = self._base(action, params or [])
-        sign = _sha1(f"{salt}{self._secret}{self._token}{base}")
+        sign = _sha1(f"{salt}{secret}{token}{base}")
         query = (
             f"?sign={sign}&salt={salt}"
-            f"&token={_encoded(self._token)}{base}"
+            f"&token={_encoded(token)}{base}"
         )
         payload = await self._get_json(query)
 
@@ -336,9 +358,9 @@ class StarkSolarPowerApi:
             return payload
 
         if retry_auth and _looks_like_auth_error(code, description):
-            self._token = None
-            self._secret = None
-            await self.async_login()
+            # A peer request may have already renewed the same expired token.
+            # Only perform another login when our failed token is still active.
+            await self._async_ensure_authenticated(failed_token=token)
             return await self._async_request(action, params, retry_auth=False)
 
         raise SolarPowerApiError(code, description)
