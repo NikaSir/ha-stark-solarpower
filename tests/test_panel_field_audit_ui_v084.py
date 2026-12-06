@@ -31,7 +31,8 @@ class PanelFieldAuditUiV084Tests(unittest.TestCase):
         )
 
     def test_delivery_versions_agree(self) -> None:
-        self.assertEqual(self.manifest["version"], "1.9.11-beta011")
+        self.assertRegex(self.manifest["version"], r"^\d+\.\d+\.\d+(?:-beta\d{3})?$")
+        self.assertIn(self.manifest["version"], self.panel_manifest["header"]["center_control"]["second_line"])
         self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta007")
         self.assertIn('PANEL_UI_VERSION = "0.9.11-beta007"', self.registration)
         self.assertIn('FRONTEND / "stark-solarpower-panel-v084.js"', self.builder)
