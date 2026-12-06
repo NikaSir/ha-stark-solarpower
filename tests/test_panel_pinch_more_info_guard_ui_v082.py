@@ -30,7 +30,8 @@ class PanelPinchMoreInfoGuardUiV082Tests(unittest.TestCase):
         )
 
     def test_delivery_versions_and_bundle_source_agree(self) -> None:
-        self.assertEqual(self.integration_manifest["version"], "1.9.11-beta011")
+        self.assertRegex(self.integration_manifest["version"], r"^\d+\.\d+\.\d+(?:-beta\d{3})?$")
+        self.assertIn(self.integration_manifest["version"], self.panel_manifest["header"]["center_control"]["second_line"])
         self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta007")
         self.assertIn('PANEL_UI_VERSION = "0.9.11-beta007"', self.panel_registration)
         self.assertIn('"stark-solarpower-panel-v082.js"', self.bundle_builder)
