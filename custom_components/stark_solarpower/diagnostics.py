@@ -61,6 +61,14 @@ async def async_get_config_entry_diagnostics(
                     pn in coordinator.extended_values
                     and coordinator.extended_errors.get(pn) is None
                 ),
+                "extended_last_attempt": (
+                    coordinator.extended_attempted_at[pn].isoformat()
+                    if pn in coordinator.extended_attempted_at
+                    else None
+                ),
+                "extended_consecutive_failures": (
+                    coordinator._extended_failures.get(pn, 0)
+                ),
                 "extended_error": coordinator.extended_errors.get(pn),
                 "extended_values": coordinator.extended_values.get(pn, {}),
             }
