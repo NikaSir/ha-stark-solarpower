@@ -4,6 +4,16 @@ All notable project changes are recorded here.
 
 ## [Unreleased]
 
+## 1.9.11 beta series
+
+### Integration 1.9.11-beta012 / UI 0.9.11-beta007 — 2026-12-06
+
+- Serialize authorization and token refresh for UPS devices that share a ShineMonitor account.
+- Refresh the cloud session after three consecutive extended-telemetry errors while primary polling still succeeds. Limit recovery to once per 30 minutes.
+- Expose `extended_last_attempt`, `extended_consecutive_failures`, and loss and recovery events to help diagnose the extended channel.
+
+[GitHub prerelease](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta012) · [PR #96](https://github.com/NikaSir/ha-stark-solarpower/pull/96)
+
 ### Integration 1.9.11-beta011 / UI 0.9.11-beta007
 
 - Update the Home Assistant Marketplace icon for light and dark themes.
