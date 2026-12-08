@@ -1,6 +1,6 @@
 # Stark SolarPower for Home Assistant
 
-> Beta candidate: **1.9.11-beta011** / UI **0.9.11-beta007**. The Overview uses the NikaS connection and freshness icons on both UPS cards.
+> Current GitHub prerelease: [**1.9.11-beta012**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta012) / UI **0.9.11-beta007**. This update improves extended telemetry recovery for two UPS devices using the same ShineMonitor account.
 
 ![Stark SolarPower integration icon](custom_components/stark_solarpower/brand/icon.png)
 
@@ -88,7 +88,7 @@ Home Assistant's current developer guidance favors event entities for integratio
 6. Go to **Settings → Devices & services → Add integration** and search for **Stark SolarPower**.
 7. Enter the SolarPower username and password when configuring the integration for the first time.
 
-During active panel development, HACS follows the repository's default `main` branch; GitHub Releases are intentionally not used. For routine upgrades, update **Stark SolarPower** from HACS and restart Home Assistant when requested. Do not remove the Home Assistant config entry during normal upgrades. Manual ZIP installation is retained only as an emergency recovery path.
+To install the current beta, enable prereleases in the HACS version selector and select [`1.9.11-beta012`](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta012), then restart Home Assistant. For routine upgrades, update the existing **Stark SolarPower** installation in HACS and keep its Home Assistant config entry. Manual installation is available as a recovery path. See the [release policy](docs/RELEASES.md#current-published-beta) for the published versions and acceptance status.
 
 ## Manual installation
 
