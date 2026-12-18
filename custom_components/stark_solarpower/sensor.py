@@ -334,7 +334,10 @@ class StarkSolarPowerSensor(StarkSolarPowerEntity, SensorEntity):
         if self.entity_description.key != "data_timestamp" or snapshot is None:
             return None
         readings = last_snapshot_readings(snapshot)
-        return {"last_snapshot_readings": readings} if readings else None
+        attributes: dict[str, Any] = {"last_snapshot_readings": readings} if readings else {}
+        if snapshot.interrupted_sample_at is not None:
+            attributes["awaiting_new_sample"] = True
+        return attributes or None
 
     @property
     def native_value(self) -> Any:

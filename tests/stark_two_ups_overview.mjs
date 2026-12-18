@@ -154,6 +154,16 @@ states["boiler.cloud_connected"].state = "on";
 states["boiler.data_stale"].state = "off";
 states["boiler.output_voltage"].state = "228.5";
 // A recovered connection may still be serving the pre-outage measurement.
+states["boiler.data_timestamp"].attributes.awaiting_new_sample = true;
+const newPanel = new (components.get("stark-solarpower-panel"))();
+newPanel._hass = panel._hass;
+newPanel._devices = panel._devices;
+newPanel._registryLoaded = true;
+const coldReopen = cards(newPanel._renderOverviewV051())[1];
+assert.match(coldReopen, /Свежесть: Ожидаем новый замер/);
+assert.match(coldReopen, /Последние показания:.*20:11/);
+assert.match(coldReopen, /Питание<\/span><strong>Неизвестно/);
+assert.doesNotMatch(coldReopen, /1 ч 39 мин/);
 const linkOnly = cards(panel._renderOverviewV051())[1];
 assert.match(linkOnly, /Связь: Облако/);
 assert.match(linkOnly, /Свежесть: Ожидаем новый замер/);
@@ -166,6 +176,7 @@ assert.match(cards(panel._renderOverviewV051())[1], /Последние пока
 states["boiler.cloud_connected"].state = "on";
 states["boiler.data_stale"].state = "off";
 states["boiler.data_timestamp"].state = "2026-11-14T17:15:55Z";
+delete states["boiler.data_timestamp"].attributes.awaiting_new_sample;
 const recovered = cards(panel._renderOverviewV051())[1];
 assert.match(recovered, /Выход<\/span><strong>228,5 В/);
 assert.doesNotMatch(recovered, /is-last-known|Последние показания/);

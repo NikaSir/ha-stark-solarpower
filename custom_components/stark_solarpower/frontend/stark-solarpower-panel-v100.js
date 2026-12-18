@@ -79,24 +79,13 @@ function status(text, indicator) {
   return `<p class="ups-overview-status ${esc(indicator.tone)}">${statusGlyph(indicator)}${esc(text)}</p>`;
 }
 
-const interruptedSamples = new WeakMap();
-
 function overviewCard(panel, device) {
   const { channel, freshness: measuredFreshness } = panel._connectionStatusV066(device);
   const channelCurrent = channel.tone === "good" && measuredFreshness.tone === "current";
   const timestampState = panel._state(device, "data_timestamp");
   const sampleTime = Date.parse(timestampState?.state);
   const validTime = Number.isFinite(sampleTime) && sampleTime <= Date.now();
-  if (!interruptedSamples.has(panel)) interruptedSamples.set(panel, new Map());
-  const interrupted = interruptedSamples.get(panel);
-  const key = device.id;
-  if (!channelCurrent && validTime) {
-    interrupted.set(key, Math.max(interrupted.get(key) ?? -Infinity, sampleTime));
-  }
-  if (channelCurrent && validTime && sampleTime > (interrupted.get(key) ?? -Infinity)) {
-    interrupted.delete(key);
-  }
-  const waiting = channelCurrent && interrupted.has(key);
+  const waiting = channelCurrent && timestampState?.attributes?.awaiting_new_sample === true;
   const freshness = waiting ? { tone: "warn", label: "Ожидаем новый замер" } : measuredFreshness;
   const current = channelCurrent && !waiting;
   const mode = current ? panel._mode(device) : null;

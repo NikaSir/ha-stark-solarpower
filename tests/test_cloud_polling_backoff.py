@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import importlib
 from pathlib import Path
@@ -68,6 +68,7 @@ def _load_coordinator():
         fetched_at: datetime
         available: bool = True
         error: str | None = None
+        interrupted_sample_at: datetime | None = None
 
     api.StarkDeviceInfo = StarkDeviceInfo
     api.StarkDeviceSnapshot = StarkDeviceSnapshot
@@ -113,6 +114,25 @@ def snapshot(device, mode="Line Mode"):
 
 
 class CloudPollingBackoffTests(unittest.TestCase):
+    def test_link_recovery_retains_interruption_until_new_sample(self):
+        device = Device("UPS-1", "Test UPS")
+        first = replace(snapshot(device), cloud_timestamp=datetime(2026, 11, 14, 17, 11, tzinfo=UTC))
+        later = replace(first, cloud_timestamp=datetime(2026, 11, 14, 17, 16, tzinfo=UTC))
+        api = ScriptedCloud(device, [OSError("cloud down"), first, OSError("cloud down"), later])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        coordinator.data = {device.pn: first}
+
+        async def run():
+            for (linked, waiting) in ((False, True), (True, True), (False, True), (True, False)):
+                coordinator._force_primary_refresh = True
+                coordinator.data = await coordinator._async_update_data()
+                current = coordinator.data[device.pn]
+                self.assertEqual(current.available, linked)
+                self.assertEqual(current.interrupted_sample_at is not None, waiting)
+
+        asyncio.run(run())
+
     def test_recovery_refreshes_old_extended_values_before_reusing_them(self):
         device = Device("UPS-1", "UPS Интернет")
         api = ScriptedCloud(device, [OSError("cloud down"), snapshot(device)])
