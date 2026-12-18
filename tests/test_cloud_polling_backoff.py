@@ -341,3 +341,32 @@ class CloudPollingBackoffTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LastSnapshotOverviewTests(unittest.TestCase):
+    def test_retains_finite_readings_without_claiming_live_availability(self):
+        spec = importlib.util.spec_from_file_location(
+            "custom_components.stark_solarpower._real_overview_helpers",
+            PACKAGE / "helpers.py",
+        )
+        helpers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helpers)
+        now = datetime.now(tz=UTC)
+        raw = {
+            "bt_mains_voltage": 0,
+            "bt_output_voltage": 228.5,
+            "bt_battery_capacity": float("inf"),
+            "bt_battery_voltage": False,
+            "bt_output_load_percent": "not a number",
+            "bt_model": "battery_mode",
+        }
+        device = Device("test", "Test UPS")
+        retained = Snapshot(device, raw, now, now, available=False)
+        self.assertEqual(
+            helpers.last_snapshot_readings(retained),
+            {"input_voltage": 0, "output_voltage": 228.5},
+        )
+        self.assertEqual(
+            helpers.last_snapshot_readings(Snapshot(device, raw, None, now)), {}
+        )
+        self.assertFalse(retained.available)

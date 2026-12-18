@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from math import isfinite
 
 from .api import StarkDeviceSnapshot
 from .const import STALE_AFTER
@@ -42,3 +43,23 @@ def is_data_stale(
     """Return whether the vendor data sample is missing or too old."""
     age = data_age(snapshot, now=now)
     return age is None or age > STALE_AFTER
+
+
+def last_snapshot_readings(snapshot: StarkDeviceSnapshot) -> dict[str, int | float]:
+    """Expose only timestamped numeric readings for the overview, not live states."""
+    if snapshot.cloud_timestamp is None:
+        return {}
+
+    metrics = {
+        "input_voltage": "bt_mains_voltage",
+        "output_voltage": "bt_output_voltage",
+        "output_load": "bt_output_load_percent",
+        "battery_voltage": "bt_battery_voltage",
+        "battery_capacity": "bt_battery_capacity",
+    }
+    readings = {}
+    for key, source in metrics.items():
+        value = snapshot.values.get(source)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value):
+            readings[key] = value
+    return readings

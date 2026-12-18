@@ -29,7 +29,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_OPTIONS
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import data_age_seconds, is_data_stale
+from .helpers import data_age_seconds, is_data_stale, last_snapshot_readings
 from .mode import normalize_mode as _normalize_mode
 
 
@@ -326,6 +326,15 @@ class StarkSolarPowerSensor(StarkSolarPowerEntity, SensorEntity):
         if self.entity_description.requires_live_data:
             return snapshot.available and not is_data_stale(snapshot)
         return True
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Expose the last sample on the timestamp, without reviving live entities."""
+        snapshot = self.snapshot
+        if self.entity_description.key != "data_timestamp" or snapshot is None:
+            return None
+        readings = last_snapshot_readings(snapshot)
+        return {"last_snapshot_readings": readings} if readings else None
 
     @property
     def native_value(self) -> Any:
