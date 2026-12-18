@@ -44,10 +44,10 @@ class PanelScrollBoundaryUiV091Tests(unittest.TestCase):
     def test_delivery_versions_and_standard_are_coherent(self) -> None:
         self.assertRegex(self.integration_manifest["version"], r"^\d+\.\d+\.\d+(?:-beta\d{3})?$")
         self.assertIn(self.integration_manifest["version"], self.panel_manifest["header"]["center_control"]["second_line"])
-        self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta007")
+        self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta008")
         self.assertEqual(self.panel_manifest["shell"]["standard_version"], "2.1")
         self.assertEqual(self.panel_manifest["nikas_ui_standard"], "2.2")
-        self.assertIn('PANEL_UI_VERSION = "0.9.11-beta007"', self.registration)
+        self.assertIn('PANEL_UI_VERSION = "0.9.11-beta008"', self.registration)
         self.assertIn("BEGIN custom_components/stark_solarpower/frontend/stark-solarpower-panel-v091.js", self.bundle)
 
 

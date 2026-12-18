@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import importlib
 from pathlib import Path
@@ -68,6 +68,7 @@ def _load_coordinator():
         fetched_at: datetime
         available: bool = True
         error: str | None = None
+        interrupted_sample_at: datetime | None = None
 
     api.StarkDeviceInfo = StarkDeviceInfo
     api.StarkDeviceSnapshot = StarkDeviceSnapshot
@@ -113,6 +114,25 @@ def snapshot(device, mode="Line Mode"):
 
 
 class CloudPollingBackoffTests(unittest.TestCase):
+    def test_link_recovery_retains_interruption_until_new_sample(self):
+        device = Device("UPS-1", "Test UPS")
+        first = replace(snapshot(device), cloud_timestamp=datetime(2026, 11, 14, 17, 11, tzinfo=UTC))
+        later = replace(first, cloud_timestamp=datetime(2026, 11, 14, 17, 16, tzinfo=UTC))
+        api = ScriptedCloud(device, [OSError("cloud down"), first, OSError("cloud down"), later])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        coordinator.data = {device.pn: first}
+
+        async def run():
+            for (linked, waiting) in ((False, True), (True, True), (False, True), (True, False)):
+                coordinator._force_primary_refresh = True
+                coordinator.data = await coordinator._async_update_data()
+                current = coordinator.data[device.pn]
+                self.assertEqual(current.available, linked)
+                self.assertEqual(current.interrupted_sample_at is not None, waiting)
+
+        asyncio.run(run())
+
     def test_recovery_refreshes_old_extended_values_before_reusing_them(self):
         device = Device("UPS-1", "UPS Интернет")
         api = ScriptedCloud(device, [OSError("cloud down"), snapshot(device)])
@@ -341,3 +361,32 @@ class CloudPollingBackoffTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LastSnapshotOverviewTests(unittest.TestCase):
+    def test_retains_finite_readings_without_claiming_live_availability(self):
+        spec = importlib.util.spec_from_file_location(
+            "custom_components.stark_solarpower._real_overview_helpers",
+            PACKAGE / "helpers.py",
+        )
+        helpers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helpers)
+        now = datetime.now(tz=UTC)
+        raw = {
+            "bt_mains_voltage": 0,
+            "bt_output_voltage": 228.5,
+            "bt_battery_capacity": float("inf"),
+            "bt_battery_voltage": False,
+            "bt_output_load_percent": "not a number",
+            "bt_model": "battery_mode",
+        }
+        device = Device("test", "Test UPS")
+        retained = Snapshot(device, raw, now, now, available=False)
+        self.assertEqual(
+            helpers.last_snapshot_readings(retained),
+            {"input_voltage": 0, "output_voltage": 228.5},
+        )
+        self.assertEqual(
+            helpers.last_snapshot_readings(Snapshot(device, raw, None, now)), {}
+        )
+        self.assertFalse(retained.available)

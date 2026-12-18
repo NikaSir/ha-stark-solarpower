@@ -9192,7 +9192,7 @@ if (Panel && !Panel.prototype.__starkUiV098) {
 // BEGIN custom_components/stark_solarpower/frontend/stark-solarpower-panel-v099.js
 (() => {
 const Panel = customElements.get("stark-solarpower-panel");
-const UI_VERSION = "0.9.11-beta007";
+const UI_VERSION = "0.9.11-beta008";
 
 if (Panel) {
   Panel.prototype._headerVersionLabelV090 = function () {
@@ -9285,8 +9285,14 @@ function status(text, indicator) {
 }
 
 function overviewCard(panel, device) {
-  const { channel, freshness } = panel._connectionStatusV066(device);
-  const current = channel.tone === "good" && freshness.tone === "current";
+  const { channel, freshness: measuredFreshness } = panel._connectionStatusV066(device);
+  const channelCurrent = channel.tone === "good" && measuredFreshness.tone === "current";
+  const timestampState = panel._state(device, "data_timestamp");
+  const sampleTime = Date.parse(timestampState?.state);
+  const validTime = Number.isFinite(sampleTime) && sampleTime <= Date.now();
+  const waiting = channelCurrent && timestampState?.attributes?.awaiting_new_sample === true;
+  const freshness = waiting ? { tone: "warn", label: "Ожидаем новый замер" } : measuredFreshness;
+  const current = channelCurrent && !waiting;
   const mode = current ? panel._mode(device) : null;
   const powerTone = Object.hasOwn(POWER_TONES, mode) ? POWER_TONES[mode] : "unknown";
   const powerTitle = powerTone === "unknown" ? "Неизвестно" : panel._modeLabel(device);
@@ -9295,12 +9301,19 @@ function overviewCard(panel, device) {
     const state = panel._state(device, key)?.state;
     return current && String(state ?? "").trim() ? panel._numeric(device, key) : null;
   };
+  const last = !current && validTime
+    ? timestampState.attributes?.last_snapshot_readings : null;
+  const lastReading = (key) => Number.isFinite(last?.[key]) ? last[key] : null;
+  const retained = ["input_voltage", "output_voltage", "output_load", "battery_voltage", "battery_capacity"]
+    .some((key) => lastReading(key) !== null);
+  const measured = (key) => reading(key) ?? lastReading(key);
+  const tone = (key) => lastReading(key) !== null ? "is-last-known" : "";
   const voltage = (key) => {
-    const value = reading(key);
+    const value = measured(key);
     return value === null ? "—" : `${VOLTAGE.format(value)} В`;
   };
-  const charge = reading("battery_capacity");
-  const load = reading("output_load");
+  const charge = measured("battery_capacity");
+  const load = measured("output_load");
   const filled = Math.max(0, Math.min(10, Math.round((load ?? 0) / 10)));
   const segments = `<span class="ups-load-bar" aria-hidden="true">${Array.from({ length: 10 },
     (_, index) => `<i class="${index < filled ? "filled" : ""}"></i>`).join("")}</span>`;
@@ -9324,14 +9337,15 @@ function overviewCard(panel, device) {
         </div>
       </div>
       <img src="${UPS_ARTWORK}" alt="" width="136" height="100" decoding="async">
+      <p class="ups-last-known-label" ${retained ? "" : "hidden"}>${retained ? `Последние показания: ${esc(timestamp(panel, device, "data_timestamp"))}` : "&nbsp;"}</p>
     </div>
     <div class="ups-overview-grid">
       ${metric("Питание", powerTitle, powerIcon, entity("mode"), powerTone)}
-      ${metric("Нагрузка", load === null ? "—" : `${Math.round(load)} %`, "mdi:signal", entity("output_load"), "", segments)}
-      ${metric("АКБ", voltage("battery_voltage"), "mdi:battery-outline", entity("battery_voltage"))}
-      ${metric("Заряд", charge === null ? "—" : `${Math.round(charge)} %`, "mdi:battery-charging-outline", entity("battery_capacity"))}
-      ${metric("Вход", voltage("input_voltage"), "mdi:sine-wave", entity("input_voltage"))}
-      ${metric("Выход", voltage("output_voltage"), "mdi:sine-wave", entity("output_voltage"))}
+      ${metric("Нагрузка", load === null ? "—" : `${Math.round(load)} %`, "mdi:signal", entity("output_load"), tone("output_load"), segments)}
+      ${metric("АКБ", voltage("battery_voltage"), "mdi:battery-outline", entity("battery_voltage"), tone("battery_voltage"))}
+      ${metric("Заряд", charge === null ? "—" : `${Math.round(charge)} %`, "mdi:battery-charging-outline", entity("battery_capacity"), tone("battery_capacity"))}
+      ${metric("Вход", voltage("input_voltage"), "mdi:sine-wave", entity("input_voltage"), tone("input_voltage"))}
+      ${metric("Выход", voltage("output_voltage"), "mdi:sine-wave", entity("output_voltage"), tone("output_voltage"))}
     </div>
     <details>
       <summary>Подробнее<ha-icon icon="mdi:chevron-down" aria-hidden="true"></ha-icon></summary>
@@ -9431,6 +9445,10 @@ const styles = `
   .ups-overview-metric .ups-load-bar { display:flex; gap:2px; width:100%; }
   .ups-load-bar i { flex:1; height:3px; border-radius:2px; background:var(--divider-color,#777); }
   .ups-load-bar i.filled { background:var(--primary-color,#03a9d9); }
+  .ups-last-known-label { grid-column:1 / -1; margin:0; font-size:12px; color:var(--ups-status-gray); }
+  .ups-overview .is-last-known { color:var(--ups-status-gray); }
+  .ups-overview .is-last-known ha-icon { color:inherit; }
+  .ups-overview .is-last-known .ups-load-bar i.filled { background:var(--ups-status-gray); }
   .ups-overview details { min-width:0; }
   .ups-overview summary {
     display:flex; align-items:center; justify-content:space-between; list-style:none;

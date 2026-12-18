@@ -51,8 +51,8 @@ class PanelOverviewHeaderUiV098Tests(unittest.TestCase):
             "custom_components/stark_solarpower/frontend/stark-solarpower-panel-v098.js",
             self.adoption["build_source_files"],
         )
-        self.assertEqual(self.adoption["ui_version"], "0.9.11-beta007")
-        self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta007")
+        self.assertEqual(self.adoption["ui_version"], "0.9.11-beta008")
+        self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta008")
         self.assertRegex(self.integration_manifest["version"], r"^\d+\.\d+\.\d+(?:-beta\d{3})?$")
         self.assertIn(self.integration_manifest["version"], self.panel_manifest["header"]["center_control"]["second_line"])
 

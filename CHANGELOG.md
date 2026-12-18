@@ -6,6 +6,12 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta013 / UI 0.9.11-beta008 — 2026-12-18
+
+- Keep the last measured voltage, load and battery charge visible in gray with their original sample time when cloud readings are interrupted.
+- A recovered link is shown separately. The overview waits for a newer valid measurement before showing current readings again; cached data do not establish the current power mode or estimated runtime.
+- No changes to automation inputs or Recorder configuration.
+
 ### Integration 1.9.11-beta012 / UI 0.9.11-beta007 — 2026-12-06
 
 - Serialize authorization and token refresh for UPS devices that share a ShineMonitor account.
