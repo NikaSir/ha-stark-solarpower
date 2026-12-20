@@ -18,7 +18,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_BATTERY
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import is_data_stale
+from .helpers import is_data_stale, is_live_sample
 from .mode import mode_is
 
 
@@ -91,8 +91,7 @@ class StarkSolarPowerBinarySensor(StarkSolarPowerEntity, BinarySensorEntity):
             return False
         if self.entity_description.requires_live_data:
             return (
-                snapshot.available
-                and not is_data_stale(snapshot)
+                is_live_sample(snapshot)
                 and self.entity_description.value_fn(snapshot) is not None
             )
         return True
@@ -101,6 +100,8 @@ class StarkSolarPowerBinarySensor(StarkSolarPowerEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return the binary state."""
         snapshot = self.snapshot
-        if snapshot is None:
+        if snapshot is None or (
+            self.entity_description.requires_live_data and not self.available
+        ):
             return None
         return self.entity_description.value_fn(snapshot)

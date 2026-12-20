@@ -29,7 +29,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_OPTIONS
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import data_age_seconds, is_data_stale, last_snapshot_readings
+from .helpers import data_age_seconds, is_live_sample, last_snapshot_readings
 from .mode import normalize_mode as _normalize_mode
 
 
@@ -324,7 +324,7 @@ class StarkSolarPowerSensor(StarkSolarPowerEntity, SensorEntity):
         if self.entity_description.value_fn(snapshot) is None:
             return False
         if self.entity_description.requires_live_data:
-            return snapshot.available and not is_data_stale(snapshot)
+            return is_live_sample(snapshot)
         return True
 
     @property
@@ -343,6 +343,8 @@ class StarkSolarPowerSensor(StarkSolarPowerEntity, SensorEntity):
     def native_value(self) -> Any:
         """Return the current native value."""
         snapshot = self.snapshot
-        if snapshot is None:
+        if snapshot is None or (
+            self.entity_description.requires_live_data and not self.available
+        ):
             return None
         return self.entity_description.value_fn(snapshot)

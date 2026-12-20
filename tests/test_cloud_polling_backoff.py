@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import importlib
 from pathlib import Path
 import sys
@@ -43,6 +43,7 @@ def _load_coordinator():
 
         def __init__(self, hass, logger, **kwargs):
             self.data = None
+            self.last_update_success = True
             self.update_interval = kwargs["update_interval"]
 
         async def async_request_refresh(self):
@@ -130,6 +131,77 @@ class CloudPollingBackoffTests(unittest.TestCase):
                 current = coordinator.data[device.pn]
                 self.assertEqual(current.available, linked)
                 self.assertEqual(current.interrupted_sample_at is not None, waiting)
+
+        asyncio.run(run())
+
+    def test_invalid_future_at_fetch_cannot_clear_interruption_later(self):
+        device = Device("UPS-1", "Test UPS")
+        now = datetime.now(UTC)
+        first = replace(snapshot(device), cloud_timestamp=now-timedelta(seconds=40))
+        invalid = replace(first, cloud_timestamp=now-timedelta(seconds=5),
+                          fetched_at=now-timedelta(seconds=10))
+        fresh = snapshot(device)
+        api = ScriptedCloud(device, [OSError("cloud down"), invalid, fresh])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        coordinator.data = {device.pn: first}
+
+        async def run():
+            for expected in (first.cloud_timestamp, first.cloud_timestamp, None):
+                coordinator._force_primary_refresh = True
+                coordinator.data = await coordinator._async_update_data()
+                self.assertEqual(coordinator.data[device.pn].interrupted_sample_at, expected)
+
+        asyncio.run(run())
+
+    def test_future_timestamp_does_not_block_recovery_after_outage(self):
+        device = Device("UPS-1", "Test UPS")
+        first = replace(snapshot(device), cloud_timestamp=datetime.now(UTC) + timedelta(minutes=10))
+        fresh = snapshot(device)
+        api = ScriptedCloud(device, [OSError("cloud down"), fresh])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        coordinator.data = {device.pn: first}
+
+        async def run():
+            coordinator._force_primary_refresh = True
+            coordinator.data = await coordinator._async_update_data()
+            self.assertFalse(coordinator.data[device.pn].available)
+            self.assertIsNone(coordinator.data[device.pn].interrupted_sample_at)
+            coordinator._force_primary_refresh = True
+            coordinator.data = await coordinator._async_update_data()
+            result = coordinator.data[device.pn]
+            self.assertTrue(result.available)
+            self.assertEqual(result.cloud_timestamp, fresh.cloud_timestamp)
+            self.assertIsNone(result.interrupted_sample_at)
+
+        asyncio.run(run())
+
+    def test_global_failure_does_not_revive_same_sample(self):
+        device = Device("UPS-1", "Test UPS")
+        first = replace(snapshot(device), cloud_timestamp=datetime.now(UTC) - timedelta(seconds=20))
+        fresh = snapshot(device)
+        api = ScriptedCloud(device, [COORDINATOR.SolarPowerAuthError("auth failed"), first, fresh])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        coordinator.data = {device.pn: first}
+
+        async def run():
+            coordinator._force_primary_refresh = True
+            with self.assertRaises(COORDINATOR.ConfigEntryAuthFailed):
+                await coordinator._async_update_data()
+            # HA retains the previously delivered data when a coordinator
+            # update raises and marks the update unsuccessful.
+            coordinator.last_update_success = False
+            coordinator._force_primary_refresh = True
+            coordinator.data = await coordinator._async_update_data()
+            self.assertTrue(coordinator.data[device.pn].available)
+            self.assertEqual(coordinator.data[device.pn].interrupted_sample_at, first.cloud_timestamp)
+            coordinator.last_update_success = True
+            coordinator._force_primary_refresh = True
+            coordinator.data = await coordinator._async_update_data()
+            self.assertEqual(coordinator.data[device.pn].cloud_timestamp, fresh.cloud_timestamp)
+            self.assertIsNone(coordinator.data[device.pn].interrupted_sample_at)
 
         asyncio.run(run())
 

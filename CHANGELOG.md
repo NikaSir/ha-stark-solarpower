@@ -6,6 +6,15 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta014 / UI 0.9.11-beta008 — candidate, 2026-12-20
+
+- Apply one primary-measurement validity check to live sensors, on-battery state and battery/fault events. A connection recovery without a newer valid measurement does not revive cached operational values.
+- Treat missing, future-at-fetch or future-at-evaluation timestamps as invalid, instead of reporting an age of zero; preserve separate connectivity and diagnostic telemetry.
+- Keep the last confirmed state across unknown observations and emit one transition only after a new valid observation establishes a different recognized mode. Startup without a confirmed baseline does not replay an event.
+- Preserve interruption boundaries on failed coordinator updates and avoid locking recovery to an invalid future timestamp.
+- Preserve polling cadence, entity IDs, the existing gray-reading layout and UI version. Validate dependent automation behavior before live installation.
+
+
 ### Integration 1.9.11-beta013 / UI 0.9.11-beta008 — 2026-12-18
 
 - Keep the last measured voltage, load and battery charge visible in gray with their original sample time when cloud readings are interrupted.

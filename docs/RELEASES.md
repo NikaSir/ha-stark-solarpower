@@ -26,12 +26,18 @@ Published tags are treated as immutable.
 
 ## Current published beta
 
-- GitHub prerelease: [`1.9.11-beta012`](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta012).
-- Released integration version: `1.9.11-beta012`. Panel UI: `0.9.11-beta007`.
-- Source commit: [`6bdb451`](https://github.com/NikaSir/ha-stark-solarpower/commit/6bdb451b620275ba0aaa1c99853b68a0c4bd1f81).
-- [Repository checks](https://github.com/NikaSir/ha-stark-solarpower/actions/runs/47698901634) and [Integration validation](https://github.com/NikaSir/ha-stark-solarpower/actions/runs/47698901640) passed at the tagged commit.
+- GitHub prerelease: [`1.9.11-beta013`](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013).
+- Released integration version: `1.9.11-beta013`. Panel UI: `0.9.11-beta008`.
+- Published source commit: [`dc747f91`](https://github.com/NikaSir/ha-stark-solarpower/commit/dc747f91aae1141c74d252c35518e53e3c9a97ca).
+- PR [#98](https://github.com/NikaSir/ha-stark-solarpower/pull/98) was merged to [`cf05f9e`](https://github.com/NikaSir/ha-stark-solarpower/commit/cf05f9e6239df22d7eeea25930d96fd461ddc74e), with identical source tree. [Repository checks](https://github.com/NikaSir/ha-stark-solarpower/actions/runs/50635669978) and [Integration validation](https://github.com/NikaSir/ha-stark-solarpower/actions/runs/50635670010) passed on main.
 - HACS uses the GitHub source archive. `hacs.json` needs no uploaded ZIP asset.
-- Target acceptance remains pending for extended telemetry recovery on both physical UPS devices and the panel on iPhone.
+- Target acceptance of the full interruption/recovery behavior on both physical UPS devices and the panel on iPhone remains separate.
+
+## Candidate awaiting review
+
+- Integration `1.9.11-beta014`; UI remains `0.9.11-beta008` (no frontend source or geometry changes).
+- Operational entities and mode events require a valid primary measurement after an interruption; future or missing timestamps do not establish current measurements. The last confirmed mode is retained across unknown observations in memory, and only a newly confirmed different mode produces a transition.
+- No release/tag, installation or activation of new notifications is implied by a reviewable candidate. Before installation, check dependent HA automations and notification producers for explicit handling of unavailable and unknown.
 
 ## Historical beta delivery snapshot — 2026-09-14
 
@@ -48,7 +54,7 @@ Published tags are treated as immutable.
 2. Select the intended published prerelease by its full tag. For current acceptance, select the [current published beta](#current-published-beta). Install it and restart Home Assistant as required.
 3. Confirm the loaded integration version and panel UI version against the selected release; reopen the panel from a cold client/cache.
 4. Verify the fixed header and bottom menu, device selectors, black Refresh button and completion feedback, scrolling, pinch zoom and reset. Verify telemetry updates without a full panel redraw.
-5. For `1.9.11-beta012`, verify extended telemetry recovery for both UPS devices following an extended-channel error while primary telemetry remains available.
+5. For beta013 and later, verify link versus measurement recovery, independent extended telemetry, unavailable live states, gray retained readings and event deduplication for each UPS. For beta014, verify that an interrupted, stale, future or missing sample cannot establish a battery/fault transition; after a valid new sample, verify one confirmed transition or none if the mode is unchanged. Do not interrupt power or activate notifications as part of this source-only gate.
 6. Record the installed version, Home Assistant/HACS versions, device/client, checks performed and any errors. Do not mark acceptance complete without this evidence.
 7. Publish stable only after user acceptance and version-consistent checks. Preserve existing published beta/stable tags and releases. Use a new reviewed version for corrections.
 

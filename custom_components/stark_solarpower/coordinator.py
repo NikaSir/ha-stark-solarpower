@@ -40,6 +40,20 @@ def _snapshot_reports_battery_mode(result: object) -> bool:
     return mode == "battery mode"
 
 
+def _interruption_cutoff(previous: StarkDeviceSnapshot | None) -> datetime | None:
+    """Keep the last valid measurement boundary, never a future vendor time."""
+    if previous is None:
+        return None
+    if previous.interrupted_sample_at is not None:
+        return previous.interrupted_sample_at
+    if (
+        previous.cloud_timestamp is not None
+        and previous.cloud_timestamp <= previous.fetched_at
+    ):
+        return previous.cloud_timestamp
+    return None
+
+
 class StarkSolarPowerCoordinator(
     DataUpdateCoordinator[dict[str, StarkDeviceSnapshot]]
 ):
@@ -249,7 +263,11 @@ class StarkSolarPowerCoordinator(
             if device.pn not in current_by_pn:
                 previous = (self.data or {}).get(device.pn)
                 if previous is not None:
-                    updated[device.pn] = replace(previous, available=False)
+                    updated[device.pn] = replace(
+                        previous,
+                        available=False,
+                        interrupted_sample_at=_interruption_cutoff(previous),
+                    )
                 continue
 
             result = current_by_pn[device.pn]
@@ -280,11 +298,16 @@ class StarkSolarPowerCoordinator(
 
                 previous = (self.data or {}).get(device.pn)
                 interrupted = previous.interrupted_sample_at if previous else None
+                # A global coordinator error (e.g. authentication) leaves
+                # self.data unchanged in HA. Recovery still needs new data.
+                if not self.last_update_success:
+                    interrupted = _interruption_cutoff(previous)
                 if (
                     interrupted is not None
                     and result.available
                     and result.cloud_timestamp is not None
-                    and interrupted < result.cloud_timestamp <= datetime.now(UTC)
+                    and interrupted < result.cloud_timestamp
+                    <= min(result.fetched_at, datetime.now(UTC))
                 ):
                     interrupted = None
                 updated[device.pn] = replace(
@@ -319,9 +342,7 @@ class StarkSolarPowerCoordinator(
                     previous,
                     available=False,
                     error=error_text,
-                    interrupted_sample_at=(
-                        previous.interrupted_sample_at or previous.cloud_timestamp
-                    ),
+                    interrupted_sample_at=_interruption_cutoff(previous),
                 )
 
         if auth_error is not None:
