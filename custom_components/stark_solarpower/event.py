@@ -15,7 +15,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_BATTERY, MODE_FAULT
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import is_data_stale
+from .helpers import is_data_stale, is_live_sample
 from .mode import mode_is
 
 
@@ -30,6 +30,8 @@ def _is_on_battery(
     pn: str,
 ) -> bool | None:
     """Return whether the UPS is currently in battery mode."""
+    if not coordinator.last_update_success or not is_live_sample(snapshot):
+        return None
     return mode_is(snapshot.values.get("bt_model"), MODE_BATTERY)
 
 
@@ -39,6 +41,8 @@ def _is_fault_mode(
     pn: str,
 ) -> bool | None:
     """Return whether the UPS reports the explicit Fault Mode state."""
+    if not coordinator.last_update_success or not is_live_sample(snapshot):
+        return None
     return mode_is(snapshot.values.get("bt_model"), MODE_FAULT)
 
 
@@ -196,13 +200,20 @@ class StarkSolarPowerEvent(StarkSolarPowerEntity, EventEntity):
         # prevents synthetic "restored" events from appearing at startup.
         if self._suppress_next_coordinator_edge:
             self._suppress_next_coordinator_edge = False
-            self._last_transition_state = current
+            if current is not None:
+                self._last_transition_state = current
+            return
+
+        # No valid observation is not an edge. Keep the last confirmed state
+        # so a later valid sample can establish a change, without inventing
+        # a transition during the gap.
+        if current is None:
             return
 
         previous = self._last_transition_state
         self._last_transition_state = current
 
-        if current is None or previous is None or current == previous:
+        if previous is None or current == previous:
             return
 
         event_type = (

@@ -1,6 +1,6 @@
 # Stark SolarPower for Home Assistant
 
-> Current GitHub prerelease: [**1.9.11-beta012**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta012) / UI **0.9.11-beta007**. This update improves extended telemetry recovery for two UPS devices using the same ShineMonitor account.
+> Current published GitHub prerelease: [**1.9.11-beta013**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013) / UI **0.9.11-beta008**. It retains the last measured readings in gray during interruption. Candidate **1.9.11-beta014** (same UI version) strengthens operational entity and event validity; publication and device acceptance are separate steps.
 
 ![Stark SolarPower integration icon](custom_components/stark_solarpower/brand/icon.png)
 
@@ -8,7 +8,7 @@ Custom Home Assistant integration for **STARK Country Online** UPS devices monit
 
 ## Status
 
-Current production baseline: **v1.9.10** with the integration-owned UPS panel UI **v0.9.8**.
+Earlier production baseline: **v1.9.10** with the integration-owned UPS panel UI **v0.9.8**. See the [release policy](docs/RELEASES.md) for the current prerelease and acceptance status.
 
 The integration has been field-tested on two STARK Country Online 1000 VA UPS devices with SolarPower Wi-Fi cards.
 
@@ -26,7 +26,7 @@ The integration has been field-tested on two STARK Country Online 1000 VA UPS de
 - Operating mode and on-battery state.
 - Cloud telemetry availability.
 - UPS data timestamp and data age.
-- Stale-data protection: operational entities become unavailable when cloud data is too old.
+- Stale-data protection: operational entities become unavailable when data is missing, invalid, stale or awaiting a new measurement after an interruption.
 - Transition event entities for battery mode, explicit Fault Mode, cloud telemetry, data freshness and optional extended-telemetry health.
 - Integration-owned mobile-first UPS panel at `/dashboard-ups`.
 - Manual **Refresh all UPS** button.
@@ -46,7 +46,7 @@ Navigation contract:
 - sidebar title: `ИБП Stark`;
 - icon: `mdi:battery-charging`;
 - preferred view: `overview`;
-- panel UI version: `0.9.11-beta007`;
+- panel UI version: `0.9.11-beta008`;
 - product artwork: `Stark Country 1000 ONLINE (16A)`.
 
 Views:
@@ -57,7 +57,7 @@ Views:
 - **История** — selected UPS measurements linked to native Home Assistant history.
 - **Диагн.** — selected UPS source and extended telemetry diagnostics.
 
-The shared NikaS shell preserves its viewport, zoom and scroll position during telemetry updates. Overview values require both a confirmed cloud connection and fresh snapshot. Runtime availability additionally depends on the detailed SolarPower endpoint.
+The shared NikaS shell preserves its viewport, zoom and scroll position during telemetry updates. Overview values require both a confirmed cloud connection and a fresh snapshot, with a new valid measurement after any interruption. Runtime availability additionally depends on the detailed SolarPower endpoint.
 
 The panel never calls the Stark/SolarPower API directly. It reads Home Assistant entities only and uses the existing integration button entity for manual refresh. `unknown` and `unavailable` are never presented as healthy states.
 
@@ -66,6 +66,8 @@ See `docs/PANEL.md` for the UX contract, failure-state matrix and `ha-contract-g
 ## Event model
 
 The event layer is edge-triggered. It does not synthesize events from vendor RAW alarm-history fields and it does not replay a transition when Home Assistant starts.
+
+In the beta014 candidate, a missing or untrustworthy observation leaves the last confirmed operating state unchanged for edge detection. After an interruption or unknown mode, a newly confirmed different mode emits one transition; the exact time of the physical change during the gap is unknown. A recovered connection alone is not evidence that battery operation or Fault Mode has ended. The first valid observation after startup without a baseline establishes that baseline without generating an event.
 
 Per UPS, the integration exposes event entities for:
 
@@ -88,7 +90,7 @@ Home Assistant's current developer guidance favors event entities for integratio
 6. Go to **Settings → Devices & services → Add integration** and search for **Stark SolarPower**.
 7. Enter the SolarPower username and password when configuring the integration for the first time.
 
-To install the current beta, enable prereleases in the HACS version selector and select [`1.9.11-beta012`](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta012), then restart Home Assistant. For routine upgrades, update the existing **Stark SolarPower** installation in HACS and keep its Home Assistant config entry. Manual installation is available as a recovery path. See the [release policy](docs/RELEASES.md#current-published-beta) for the published versions and acceptance status.
+To install the current beta, enable prereleases in the HACS version selector and select [`1.9.11-beta013`](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013), then restart Home Assistant. For routine upgrades, update the existing **Stark SolarPower** installation in HACS and keep its Home Assistant config entry. Manual installation is available as a recovery path. See the [release policy](docs/RELEASES.md#current-published-beta) for the published versions and acceptance status.
 
 ## Manual installation
 
@@ -115,7 +117,7 @@ SolarPower cloud updates can lag the physical UPS by roughly 2–3 minutes. The 
 - the calculated age of that snapshot;
 - the slower detailed-telemetry endpoint.
 
-The default primary stale threshold is **360 seconds (6 minutes)**. When data is stale, operational values are intentionally marked unavailable instead of presenting old measurements as current.
+The default primary stale threshold is **360 seconds (6 minutes)**. In beta014, live operational sensors and mode events require a successful coordinator update, a connected device, a timestamp no later than its fetch time or the current time, an age at most six minutes, and no outstanding interruption marker. Mode events additionally require a recognized mode. When a sample fails these checks, operational values are unavailable rather than presenting old measurements as current. A recovered link and data freshness remain separate diagnostics; extended live values also require the detailed endpoint's data. Last valid timestamped numeric readings can still be retained for gray display. Automations must treat unavailable as unknown, not as a normal mode or a zero measurement.
 
 Primary telemetry is normally polled every 60 seconds. After a cloud request fails, retries for the affected UPS are spaced at 60, 120, 240, then at most 300 seconds until communication returns. A UPS last seen in Battery Mode keeps 60-second retry attempts. A manual refresh bypasses the retry delay. The first failure produces a warning; subsequent failures are logged at debug level, and recovery is logged once. During an outage, the UPS remains unavailable and old detailed values are not used as current data; recovery refreshes detailed telemetry before merging it again.
 

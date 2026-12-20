@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC, datetime
+import asyncio
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 import importlib
 import sys
 from pathlib import Path
@@ -48,6 +49,29 @@ def _install_import_stubs() -> None:
     binary_sensor.BinarySensorEntity = type("BinarySensorEntity", (), {})
     binary_sensor.BinarySensorEntityDescription = BinarySensorEntityDescription
 
+    sensor = _module("homeassistant.components.sensor")
+    components.sensor = sensor
+
+    @dataclass(frozen=True, kw_only=True)
+    class SensorEntityDescription:
+        key: str
+        translation_key: str | None = None
+        device_class: object | None = None
+        state_class: object | None = None
+        native_unit_of_measurement: object | None = None
+        suggested_unit_of_measurement: object | None = None
+        suggested_display_precision: int | None = None
+        entity_category: object | None = None
+        entity_registry_enabled_default: bool = True
+
+    sensor.SensorEntityDescription = SensorEntityDescription
+    sensor.SensorEntity = type("SensorEntity", (), {})
+    sensor.SensorDeviceClass = SimpleNamespace(
+        **{key: key for key in ("ENUM", "VOLTAGE", "FREQUENCY", "CURRENT",
+            "BATTERY", "TEMPERATURE", "TIMESTAMP", "DURATION")}
+    )
+    sensor.SensorStateClass = SimpleNamespace(MEASUREMENT="measurement")
+
     event = _module("homeassistant.components.event")
     components.event = event
 
@@ -75,6 +99,12 @@ def _install_import_stubs() -> None:
 
     const = _module("homeassistant.const")
     const.EntityCategory = type("EntityCategory", (), {"DIAGNOSTIC": "diagnostic"})
+    const.PERCENTAGE = "%"
+    const.UnitOfElectricCurrent = SimpleNamespace(AMPERE="A")
+    const.UnitOfElectricPotential = SimpleNamespace(VOLT="V")
+    const.UnitOfFrequency = SimpleNamespace(HERTZ="Hz")
+    const.UnitOfTemperature = SimpleNamespace(CELSIUS="°C")
+    const.UnitOfTime = SimpleNamespace(SECONDS="s", MINUTES="min")
 
     helpers = _module("homeassistant.helpers")
     entity_platform = _module("homeassistant.helpers.entity_platform")
@@ -86,9 +116,12 @@ def _install_import_stubs() -> None:
     @dataclass(frozen=True)
     class StarkDeviceSnapshot:
         values: dict[str, object]
+        cloud_timestamp: datetime | None = field(default_factory=lambda: datetime.now(UTC))
+        fetched_at: datetime = field(default_factory=lambda: datetime.now(UTC))
         available: bool = True
-        stale: bool = False
-        fetched_at: datetime = datetime.now(tz=UTC)
+        error: str | None = None
+        interrupted_sample_at: datetime | None = None
+        device: object = None
 
     api.StarkDeviceSnapshot = StarkDeviceSnapshot
     sys.modules[api.__name__] = api
@@ -122,14 +155,15 @@ def _install_import_stubs() -> None:
     entity_module.StarkSolarPowerEntity = StarkSolarPowerEntity
     sys.modules[entity_module.__name__] = entity_module
 
-    helper_module = ModuleType("custom_components.stark_solarpower.helpers")
-    helper_module.is_data_stale = lambda snapshot: snapshot.stale
-    sys.modules[helper_module.__name__] = helper_module
+    # Exercise the actual time/freshness helpers, not a preconfigured stale flag.
+    sys.modules.pop("custom_components.stark_solarpower.helpers", None)
 
 
 _install_import_stubs()
 constants = importlib.import_module("custom_components.stark_solarpower.const")
 mode = importlib.import_module("custom_components.stark_solarpower.mode")
+helpers = importlib.import_module("custom_components.stark_solarpower.helpers")
+sensor_platform = importlib.import_module("custom_components.stark_solarpower.sensor")
 binary_platform = importlib.import_module(
     "custom_components.stark_solarpower.binary_sensor"
 )
@@ -211,35 +245,208 @@ class PowerModeTruthTests(unittest.TestCase):
         self.assertIsNone(entity.is_on)
         self.assertFalse(entity.available)
 
-    def test_unknown_mode_never_emits_battery_exit_or_fault_clear(self) -> None:
+    def _platform_entities(self, snapshot, key="on_battery"):
         device = SimpleNamespace(pn="UPS-1")
+        coordinator = SimpleNamespace(
+            data={device.pn: snapshot}, last_update_success=True,
+            extended_errors={}, extended_values={},
+        )
+        sensor = sensor_platform.StarkSolarPowerSensor(
+            coordinator, device, _description(sensor_platform.SENSORS, "input_voltage")
+        )
+        binary = binary_platform.StarkSolarPowerBinarySensor(
+            coordinator, device, _description(binary_platform.BINARY_SENSORS, key)
+        )
+        return coordinator, device, sensor, binary
+
+    def test_live_entities_require_valid_primary_sample(self):
+        now = datetime.now(UTC)
+        current = Snapshot({"bt_model": "Line Mode", "bt_mains_voltage": 230},
+                           cloud_timestamp=now - timedelta(seconds=10))
+        coordinator, device, sensor, binary = self._platform_entities(current)
+        self.assertTrue(sensor.available)
+        self.assertTrue(binary.available)
+        self.assertEqual(sensor.native_value, 230)
+        self.assertIs(binary.is_on, False)
+        for label, bad in (
+            ("offline", replace(current, available=False)),
+            ("waiting for new measurement", replace(current, interrupted_sample_at=current.cloud_timestamp)),
+            ("stale", replace(current, cloud_timestamp=now - timedelta(minutes=7))),
+            ("future", replace(current, cloud_timestamp=now + timedelta(minutes=10))),
+            ("missing", replace(current, cloud_timestamp=None)),
+        ):
+            with self.subTest(label=label):
+                coordinator.data[device.pn] = bad
+                self.assertFalse(sensor.available)
+                self.assertFalse(binary.available)
+                self.assertIsNone(sensor.native_value)
+                self.assertIsNone(binary.is_on)
+        coordinator.data[device.pn] = current
+        coordinator.last_update_success = False
+        self.assertFalse(sensor.available)
+        self.assertFalse(binary.available)
+        coordinator.last_update_success = True
+        self.assertTrue(sensor.available)
+        self.assertTrue(binary.available)
+
+    def test_age_does_not_turn_future_timestamp_into_zero(self):
+        now = datetime.now(UTC)
+        future = Snapshot({}, cloud_timestamp=now + timedelta(seconds=1), fetched_at=now)
+        # Merely waiting for the clock to catch up cannot validate an invalid
+        # measurement from an earlier response.
+        self.assertIsNone(helpers.data_age_seconds(future, now=now + timedelta(seconds=2)))
+        self.assertTrue(helpers.is_data_stale(future, now=now + timedelta(seconds=2)))
+        self.assertEqual(helpers.data_age_seconds(
+            replace(future, fetched_at=now + timedelta(seconds=2)),
+            now=now + timedelta(seconds=2)), 1)
+        self.assertIsNone(helpers.data_age_seconds(future, now=now))
+        self.assertTrue(helpers.is_data_stale(future, now=now))
+        self.assertEqual(helpers.last_snapshot_readings(
+            replace(future, values={"bt_mains_voltage": 230})
+        ), {})
+        missing = replace(future, cloud_timestamp=None)
+        self.assertIsNone(helpers.data_age_seconds(missing, now=now))
+        self.assertTrue(helpers.is_data_stale(missing, now=now))
+        exactly_now = replace(future, cloud_timestamp=now)
+        self.assertEqual(helpers.data_age_seconds(exactly_now, now=now), 0)
+        self.assertFalse(helpers.is_data_stale(exactly_now, now=now))
+        limit = replace(future, cloud_timestamp=now - timedelta(minutes=6))
+        self.assertFalse(helpers.is_data_stale(limit, now=now))
+        self.assertTrue(helpers.is_data_stale(replace(limit, cloud_timestamp=limit.cloud_timestamp - timedelta(microseconds=1)), now=now))
+
+    def test_diagnostics_and_extended_payload_remain_separate_from_primary_trust(self):
+        now = datetime.now(UTC)
+        snapshot = Snapshot({"bt_model": "Line Mode", "bt_mains_voltage": 230,
+                             "ext_temperature": 35, "ext_battery_piece_number": 2},
+                            cloud_timestamp=now - timedelta(seconds=10),
+                            interrupted_sample_at=now - timedelta(seconds=10))
+        coordinator, device, sensor, binary = self._platform_entities(snapshot)
+        def diagnostic(key):
+            return sensor_platform.StarkSolarPowerSensor(
+                coordinator, device, _description(sensor_platform.SENSORS, key)
+            )
+        def status(key):
+            return binary_platform.StarkSolarPowerBinarySensor(
+                coordinator, device, _description(binary_platform.BINARY_SENSORS, key)
+            )
+        self.assertTrue(status("cloud_connected").available)
+        self.assertIs(status("cloud_connected").is_on, True)
+        self.assertIs(status("data_stale").is_on, False)
+        timestamp = diagnostic("data_timestamp")
+        self.assertTrue(timestamp.available)
+        self.assertTrue(timestamp.extra_state_attributes["awaiting_new_sample"])
+        self.assertEqual(timestamp.extra_state_attributes["last_snapshot_readings"], {"input_voltage": 230})
+        self.assertFalse(diagnostic("ups_temperature").available)
+        self.assertTrue(diagnostic("battery_piece_number").available)
+        coordinator.data[device.pn] = replace(snapshot, interrupted_sample_at=None)
+        self.assertTrue(diagnostic("ups_temperature").available)
+        self.assertIsNone(timestamp.extra_state_attributes.get("awaiting_new_sample"))
+        coordinator.data[device.pn] = replace(snapshot, interrupted_sample_at=None, values={"bt_model": "Line Mode"})
+        self.assertFalse(diagnostic("ups_temperature").available)
+
+    def test_unconfirmed_samples_do_not_change_battery_or_fault_events(self):
+        now = datetime.now(UTC)
         for key, active_mode, inactive_event in (
             ("battery_mode_events", "Battery Mode", "battery_mode_exited"),
             ("fault_mode_events", "Fault Mode", "fault_mode_cleared"),
         ):
             with self.subTest(key=key):
-                description = _description(event_platform.EVENTS, key)
-                coordinator = SimpleNamespace(
-                    data={device.pn: Snapshot({"bt_model": active_mode})},
-                    extended_errors={},
-                    extended_values={},
-                )
-                entity = event_platform.StarkSolarPowerEvent(
-                    coordinator, device, description
-                )
-                entity._suppress_next_coordinator_edge = False
-                entity._last_transition_state = True
+                active = Snapshot({"bt_model": active_mode},
+                                  cloud_timestamp=now - timedelta(seconds=20))
+                line = replace(active, values={"bt_model": "Line Mode"})
+                for label, sample, succeeded in (
+                    ("lost", replace(line, available=False), True),
+                    ("same timestamp after link restored", replace(line, interrupted_sample_at=active.cloud_timestamp), True),
+                    ("stale", replace(line, cloud_timestamp=now - timedelta(minutes=7)), True),
+                    ("future", replace(line, cloud_timestamp=now + timedelta(minutes=1)), True),
+                    ("missing timestamp", replace(line, cloud_timestamp=None), True),
+                    ("missing mode", replace(line, values={}), True),
+                    ("unknown mode", replace(line, values={"bt_model": "Unknown"}), True),
+                    ("failed coordinator", line, False),
+                ):
+                    with self.subTest(label=label):
+                        coordinator, device, _, _ = self._platform_entities(active)
+                        event = event_platform.StarkSolarPowerEvent(
+                            coordinator, device, _description(event_platform.EVENTS, key)
+                        )
+                        asyncio.run(event.async_added_to_hass())
+                        event._handle_coordinator_update()  # startup baseline
+                        coordinator.last_update_success = succeeded
+                        coordinator.data[device.pn] = sample
+                        event._handle_coordinator_update()
+                        self.assertEqual(event._events, [])
+                        coordinator.last_update_success = True
+                        # First *new, trustworthy* opposite sample proves the change.
+                        coordinator.data[device.pn] = replace(line, cloud_timestamp=now)
+                        event._handle_coordinator_update()
+                        event._handle_coordinator_update()
+                        self.assertEqual(event._events, [inactive_event])
 
-                coordinator.data = {device.pn: Snapshot({})}
-                entity._handle_coordinator_update()
-                self.assertEqual(entity._events, [])
-                self.assertIsNone(entity._last_transition_state)
+    def test_same_confirmed_mode_after_gap_does_not_duplicate_event(self):
+        now = datetime.now(UTC)
+        active = Snapshot({"bt_model": "Battery Mode"}, cloud_timestamp=now-timedelta(seconds=20))
+        coordinator, device, _, _ = self._platform_entities(active)
+        event = event_platform.StarkSolarPowerEvent(
+            coordinator, device, _description(event_platform.EVENTS, "battery_mode_events")
+        )
+        asyncio.run(event.async_added_to_hass())
+        event._handle_coordinator_update()
+        coordinator.data[device.pn] = replace(active, available=False)
+        event._handle_coordinator_update()
+        coordinator.data[device.pn] = replace(active, interrupted_sample_at=active.cloud_timestamp)
+        event._handle_coordinator_update()
+        coordinator.data[device.pn] = replace(active, cloud_timestamp=now)
+        event._handle_coordinator_update()
+        event._handle_coordinator_update()
+        self.assertEqual(event._events, [])
 
-                coordinator.data = {
-                    device.pn: Snapshot({"bt_model": "Line Mode"})
-                }
-                entity._handle_coordinator_update()
-                self.assertNotIn(inactive_event, entity._events)
+    def test_first_confirmed_sample_after_unknown_start_only_seeds_baseline(self):
+        now = datetime.now(UTC)
+        unknown = Snapshot({}, cloud_timestamp=None)
+        coordinator, device, _, _ = self._platform_entities(unknown)
+        event = event_platform.StarkSolarPowerEvent(
+            coordinator, device, _description(event_platform.EVENTS, "battery_mode_events")
+        )
+        asyncio.run(event.async_added_to_hass())
+        event._handle_coordinator_update()
+        coordinator.data[device.pn] = Snapshot({"bt_model": "Battery Mode"}, cloud_timestamp=now)
+        event._handle_coordinator_update()
+        event._handle_coordinator_update()
+        self.assertEqual(event._events, [])
+        coordinator.data[device.pn] = Snapshot({"bt_model": "Line Mode"}, cloud_timestamp=now)
+        event._handle_coordinator_update()
+        self.assertEqual(event._events, ["battery_mode_exited"])
+
+    def test_two_ups_and_link_events_remain_independent(self):
+        now = datetime.now(UTC)
+        active = Snapshot({"bt_model": "Battery Mode"}, cloud_timestamp=now-timedelta(seconds=10))
+        coordinator, first, _, _ = self._platform_entities(active)
+        second = SimpleNamespace(pn="UPS-2")
+        coordinator.data[second.pn] = active
+        desc = _description(event_platform.EVENTS, "battery_mode_events")
+        one = event_platform.StarkSolarPowerEvent(coordinator, first, desc)
+        two = event_platform.StarkSolarPowerEvent(coordinator, second, desc)
+        link = event_platform.StarkSolarPowerEvent(
+            coordinator, first, _description(event_platform.EVENTS, "cloud_telemetry_events"))
+        for event in (one, two, link):
+            asyncio.run(event.async_added_to_hass())
+            event._handle_coordinator_update()
+        coordinator.data[first.pn] = replace(active, available=False)
+        for event in (one, two, link):
+            event._handle_coordinator_update()
+        self.assertEqual(link._events, ["telemetry_lost"])
+        coordinator.data[first.pn] = replace(active, values={"bt_model": "Line Mode"},
+                                             interrupted_sample_at=active.cloud_timestamp)
+        for event in (one, two, link):
+            event._handle_coordinator_update()
+        self.assertEqual(link._events, ["telemetry_lost", "telemetry_restored"])
+        self.assertEqual(one._events, [])
+        self.assertEqual(two._events, [])
+        coordinator.data[first.pn] = replace(active, values={"bt_model": "Line Mode"}, cloud_timestamp=now)
+        for event in (one, two, link):
+            event._handle_coordinator_update()
+        self.assertEqual(one._events, ["battery_mode_exited"])
+        self.assertEqual(two._events, [])
 
 
 if __name__ == "__main__":

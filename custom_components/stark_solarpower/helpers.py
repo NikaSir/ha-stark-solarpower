@@ -14,13 +14,16 @@ def data_age(
     *,
     now: datetime | None = None,
 ) -> timedelta | None:
-    """Return the age of the vendor data sample, clamped at zero."""
-    if snapshot.cloud_timestamp is None:
+    """Return age only when the vendor timestamp is present and not in the future."""
+    if (
+        snapshot.cloud_timestamp is None
+        or snapshot.cloud_timestamp > snapshot.fetched_at
+    ):
         return None
 
     current = now or datetime.now(tz=UTC)
     age = current - snapshot.cloud_timestamp
-    return max(age, timedelta(0))
+    return age if age >= timedelta(0) else None
 
 
 def data_age_seconds(
@@ -40,14 +43,27 @@ def is_data_stale(
     *,
     now: datetime | None = None,
 ) -> bool:
-    """Return whether the vendor data sample is missing or too old."""
+    """Return whether the vendor timestamp is invalid or too old."""
     age = data_age(snapshot, now=now)
     return age is None or age > STALE_AFTER
 
 
+def is_live_sample(
+    snapshot: StarkDeviceSnapshot,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    """Require a connected, fresh measurement after any interrupted sample."""
+    return (
+        snapshot.available
+        and snapshot.interrupted_sample_at is None
+        and not is_data_stale(snapshot, now=now)
+    )
+
+
 def last_snapshot_readings(snapshot: StarkDeviceSnapshot) -> dict[str, int | float]:
     """Expose only timestamped numeric readings for the overview, not live states."""
-    if snapshot.cloud_timestamp is None:
+    if data_age(snapshot) is None:
         return {}
 
     metrics = {
