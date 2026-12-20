@@ -73,6 +73,7 @@ class StarkDeviceSnapshot:
     fetched_at: datetime
     available: bool = True
     error: str | None = None
+    interrupted_sample_at: datetime | None = None
 
 
 def _sha1(value: str) -> str:

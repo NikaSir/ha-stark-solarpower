@@ -278,7 +278,18 @@ class StarkSolarPowerCoordinator(
                         }
                     )
 
-                updated[device.pn] = replace(result, values=values)
+                previous = (self.data or {}).get(device.pn)
+                interrupted = previous.interrupted_sample_at if previous else None
+                if (
+                    interrupted is not None
+                    and result.available
+                    and result.cloud_timestamp is not None
+                    and interrupted < result.cloud_timestamp <= datetime.now(UTC)
+                ):
+                    interrupted = None
+                updated[device.pn] = replace(
+                    result, values=values, interrupted_sample_at=interrupted
+                )
                 successes += 1
                 continue
 
@@ -308,6 +319,9 @@ class StarkSolarPowerCoordinator(
                     previous,
                     available=False,
                     error=error_text,
+                    interrupted_sample_at=(
+                        previous.interrupted_sample_at or previous.cloud_timestamp
+                    ),
                 )
 
         if auth_error is not None:
