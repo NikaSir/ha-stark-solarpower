@@ -1,0 +1,406 @@
+{
+  "schema": "nikas-branch-archive-v1",
+  "repository": "NikaSir/ha-stark-solarpower",
+  "created_date": "2026-12-20",
+  "group": "B",
+  "archive_branch": "archive/group-b-2026-12-20",
+  "warning": "Архив исходных Git-коммитов. Не сливать с main. Не удалять без независимого git bundle.",
+  "branches": [
+    {
+      "name": "feature/integration-owned-ups-panel-v1.5",
+      "sha": "d1dfea77debecc03b201d00bf4e7fe78d8d6af7a",
+      "merged_pr": 10,
+      "squash_merge_sha": "6f443987c4504a2bf1a7ee019c416cfecb15f638"
+    },
+    {
+      "name": "fix/a17-unknown-power-mode",
+      "sha": "954a4a0f50d613d741116437c55025185f0dfccd",
+      "merged_pr": 73,
+      "squash_merge_sha": "3433889c9aaf2aee5d589e0e6b987c4f9b405b08"
+    },
+    {
+      "name": "fix/a19-standard-v22",
+      "sha": "8750845eb1a436b9d22b82650009925856158c87",
+      "merged_pr": 74,
+      "squash_merge_sha": "4059a5b67743e3b8f05a441ace61da32e1e4094d"
+    },
+    {
+      "name": "fix/all-views-live-patch-v0.6.9",
+      "sha": "e8c7f3875267b033885c3c558ace0b94985eb834",
+      "merged_pr": 50,
+      "squash_merge_sha": "94a378ce4f2e2f0306bf86c774df85f3c1399956"
+    },
+    {
+      "name": "fix/canvas-pan-gesture-guard-v0.5.8",
+      "sha": "07ec33692f0f39ff7d933a9606c280a96b92201b",
+      "merged_pr": 36,
+      "squash_merge_sha": "69b4767dfef1546e377258cd4c61b4bfb0a5fbcc"
+    },
+    {
+      "name": "fix/canvas-position-v0.5.9",
+      "sha": "abd18a2267f1e9d0b78aba4de60de11d17face4e",
+      "merged_pr": 37,
+      "squash_merge_sha": "5aa19873aa7adda39564debd4886cc346ba2fb3d"
+    },
+    {
+      "name": "fix/event-startup-v1.4.1",
+      "sha": "0d536924647e514a736a953778aae8d0d2dc2f3f",
+      "merged_pr": 9,
+      "squash_merge_sha": "7e5935386d44407bfd827bce104a097da0198d03"
+    },
+    {
+      "name": "fix/hero-cleanup-v0.6.3",
+      "sha": "89f33a720ea96f3ab815d16bd04ee314c93580b1",
+      "merged_pr": 42,
+      "squash_merge_sha": "04c28f449d88613a8ea7ff204f792a375425779f"
+    },
+    {
+      "name": "fix/hero-composition-v0.6.2",
+      "sha": "528777bbbfb627dc3f5784b5c2f9eec36733990f",
+      "merged_pr": 40,
+      "squash_merge_sha": "3e340a85a2859fb1a2f420aa7e08baabd2045c7b"
+    },
+    {
+      "name": "fix/hero-spacing-v0.6.4",
+      "sha": "4b2e6aea4b9a5c6d992fccc4a886e04b94fd5221",
+      "merged_pr": 43,
+      "squash_merge_sha": "505e2ec10c76f094c9e247457bf2b9b65cfe4af3"
+    },
+    {
+      "name": "fix/hide-zoom-controls-v0.5.5",
+      "sha": "ab467d3a386ff14bcaaed4be26c91d6cb9aaf38f",
+      "merged_pr": 30,
+      "squash_merge_sha": "57059c012e8e2391312f83c4c529c45713276a53"
+    },
+    {
+      "name": "fix/ios-safe-area-v053",
+      "sha": "3d29ef7d00a3761f33f48f1f907964b58b284aac",
+      "merged_pr": 27,
+      "squash_merge_sha": "3c0ac5361501b340185023e1dde88354017d4d54"
+    },
+    {
+      "name": "fix/menu-reset-battery-line-v0.5.6",
+      "sha": "9690266341b599967f5ad9279b0bb01bb4975258",
+      "merged_pr": 32,
+      "squash_merge_sha": "11ba8a0fbc3adbc7472e30e2c7a10e27544c5ecc"
+    },
+    {
+      "name": "fix/overview-layout-v0.6.1",
+      "sha": "80f02de3d884e2ecee6af7479ea688626abdf65a",
+      "merged_pr": 39,
+      "squash_merge_sha": "d03610cb76b3851f08de29fc965868c76453c8bb"
+    },
+    {
+      "name": "fix/overview-live-patch-v0.6.8",
+      "sha": "8209d997396ae75e203acf92073be0e25485a9eb",
+      "merged_pr": 49,
+      "squash_merge_sha": "a9266bd85078814529def48873dc9b07ca5030ec"
+    },
+    {
+      "name": "fix/overview-stability-v0.6.7",
+      "sha": "e48a97211469e179568cd0b6a404359ba53a5846",
+      "merged_pr": 48,
+      "squash_merge_sha": "e6f3fa80158d335c7b0ce3bb7bd69bbf814e99e1"
+    },
+    {
+      "name": "fix/panel-back-v0.2.1",
+      "sha": "7cdca35531d658d596738e3f3353befb58f910f1",
+      "merged_pr": 12,
+      "squash_merge_sha": "5e5d9b2b8a70e31e6998e8d2d64556d0832cab28"
+    },
+    {
+      "name": "fix/required-frontend-delivery-gate",
+      "sha": "02a6eb93d5d351a13cc67b0b40f83aaf61181b66",
+      "merged_pr": 76,
+      "squash_merge_sha": "4e931954e39a6bd5c61e0c1b52571b67d68233bd"
+    },
+    {
+      "name": "fix/shell-v2-1-scroll",
+      "sha": "5c0e99642baef2ce58f092d011d21813ce6c9083",
+      "merged_pr": 69,
+      "squash_merge_sha": "b1ab993d0f2d2cc1688d0eb53ecbc4742d11c568"
+    },
+    {
+      "name": "fix/stable-ups-switcher-v0.3.2",
+      "sha": "06fa7d41cf9187bc2d9412f6bc5c207b0195eec8",
+      "merged_pr": 15,
+      "squash_merge_sha": "5b13799d7c3e1a9dcecf13c34dc91c429ae25d17"
+    },
+    {
+      "name": "fix/transform-pan-v0.6.0",
+      "sha": "318cb12ac9344b94dae94bb5a55bf5ae712654fe",
+      "merged_pr": 38,
+      "squash_merge_sha": "447c3996b5467259c5b849d2506b28bfa253f515"
+    },
+    {
+      "name": "fix/ui-v081-mobile-composition",
+      "sha": "d63209c4c2cde39a4a59733923f8fde450b52cc5",
+      "merged_pr": 56,
+      "squash_merge_sha": "6964150b350fe9327f9906220c76ede687d6913b"
+    },
+    {
+      "name": "fix/ui-v082-pinch-more-info-guard",
+      "sha": "8ce2c1f1d9c029062e396a5b3e808749dacd042f",
+      "merged_pr": 57,
+      "squash_merge_sha": "59bb7e69e1c205ba465dfce7824ea5629e00ce11"
+    },
+    {
+      "name": "fix/ui-v084-field-audit",
+      "sha": "3cf25fdd67f2f38bf89f8b48c0780054ac5d56b6",
+      "merged_pr": 59,
+      "squash_merge_sha": "c06e66c100232b6ba67342195e591938a145243f"
+    },
+    {
+      "name": "hardening/self-contained-frontend-0.3.5",
+      "sha": "aada9bbb3b75ea4a7bd155d5d2b7db0169b264ff",
+      "merged_pr": 19,
+      "squash_merge_sha": "c820c6192b87bc030f076b584fe30f70e2575203"
+    },
+    {
+      "name": "hardening/self-contained-frontend-0.4.0",
+      "sha": "3a8e5170a78bceadd33dffe677af6707ab369908",
+      "merged_pr": 20,
+      "squash_merge_sha": "1d0dd282e172217beb66706468bbefb37a855df8"
+    },
+    {
+      "name": "hardening/self-contained-frontend-0.4.1",
+      "sha": "392356ea095aaf47e9c5df227917dbf53169d90f",
+      "merged_pr": 21,
+      "squash_merge_sha": "11be50b883cdfaff003f9aa5d1d6be83414132e3"
+    },
+    {
+      "name": "hardening/self-contained-frontend-0.4.2",
+      "sha": "b3c799096fa63a6394e69df5703b6432fb13bdc7",
+      "merged_pr": 22,
+      "squash_merge_sha": "1112198b063af1a5f2e8302be21826832f34e79d"
+    },
+    {
+      "name": "hardening/self-contained-frontend-0.4.3",
+      "sha": "6498076e22a5dec2ce8fe1772eca7da5282909ae",
+      "merged_pr": 23,
+      "squash_merge_sha": "177ad27a221749389fc28e75bb863b1d6cc07421"
+    },
+    {
+      "name": "hardening/self-contained-frontend-1.6.3",
+      "sha": "6442f8fcc29914a41dfb2fb98dee97b514e17da5",
+      "merged_pr": 16,
+      "squash_merge_sha": "6f0d4224c063d598338ec1891d930a94c1c0333a"
+    },
+    {
+      "name": "hardening/self-contained-frontend-runtime-minutes",
+      "sha": "2191653957b1e3af3d93c4d01e4224b4b7f757b1",
+      "merged_pr": 58,
+      "squash_merge_sha": "896be3525c3e293bc6b1a9792fc1c5793149a0f5"
+    },
+    {
+      "name": "hardening/self-contained-frontend-typography-0.3.4",
+      "sha": "301b02ec50cc2ee9949a306d775edcec98567e39",
+      "merged_pr": 18,
+      "squash_merge_sha": "5d44f7d58126739d870d455915dcc8f604282c86"
+    },
+    {
+      "name": "hardening/self-contained-frontend-v085-startup",
+      "sha": "77a1350331899977c93f130d21e3a700f6a638fc",
+      "merged_pr": 61,
+      "squash_merge_sha": "e19d9a0916dc0827b53e1ab097b9409f306e51ef"
+    },
+    {
+      "name": "hardening/self-contained-frontend-v086-startup",
+      "sha": "0a038c875df30a60e9e56952d03a77c94fd3e2c6",
+      "merged_pr": 63,
+      "squash_merge_sha": "4b9727d5ff281d6069da14615ae20469bb6c77ff"
+    },
+    {
+      "name": "rebuild/stark-ui-0.9.2-rules-1.9",
+      "sha": "326255cc6609d3aab4d976bb15d0d7f22cec42ff",
+      "merged_pr": 66,
+      "squash_merge_sha": "f594339196b7869439f4d8e95ce69d5bfa88ec9d"
+    },
+    {
+      "name": "ui/fixed-canvas-zoom-v0.5.7",
+      "sha": "5fc707e50e16098bc83bf18b5fc7be08f31c97d9",
+      "merged_pr": 35,
+      "squash_merge_sha": "0f0ee09eee4e2529dd9c85ef57c3860606f40db2"
+    },
+    {
+      "name": "ui/lider-title-plaque-v1.8",
+      "sha": "aabc952d034c73b65bc9e326135a5a4bbcbf232c",
+      "merged_pr": 65,
+      "squash_merge_sha": "84936bd3feb1eb89271b721bbedc340e62264e6b"
+    },
+    {
+      "name": "ui/nikas-shell-v0.3.0",
+      "sha": "e0c63fe5e769d2884ef66d3fb21a2444f428892c",
+      "merged_pr": 13,
+      "squash_merge_sha": "faba422473096aee7266514a7db3d5f481f01731"
+    },
+    {
+      "name": "ui/panel-v0.2.0",
+      "sha": "7924f293ef2be5b3da366290444a10ed7972e2fd",
+      "merged_pr": 11,
+      "squash_merge_sha": "75e4ebf1394f4c901286be5f50bff4f3ade284c5"
+    },
+    {
+      "name": "ui/panel-zoom-v0.5.4",
+      "sha": "bf1238acc9dcd3fda69cf26b5178c9314d133fee",
+      "merged_pr": 29,
+      "squash_merge_sha": "39b49193d0eae1626e482e414ce62266cc68ab4b"
+    },
+    {
+      "name": "ui/stark-visual-v0.5.0",
+      "sha": "768e1fac6b5249af26a2194558e49122ca49cfa9",
+      "merged_pr": 24,
+      "squash_merge_sha": "af89e85d92a6fca1efe803a2fa6741a9a9a77241"
+    },
+    {
+      "name": "ui/stark-visual-v0.5.1",
+      "sha": "c04fd1e98df0c911ad98cb5c4ef198fb9cac01ba",
+      "merged_pr": 25,
+      "squash_merge_sha": "bdc31205b575db86624b1475f4f0747af3b87483"
+    },
+    {
+      "name": "ui/stark-visual-v0.5.2",
+      "sha": "9aef0f85dff2c6525ae3aaf14aa9f0b28786204e",
+      "merged_pr": 26,
+      "squash_merge_sha": "cdca96db40162b38dfd469590c3ddf86470d35f2"
+    },
+    {
+      "name": "ui/unify-device-selector-0.9.5",
+      "sha": "ffb4d34a3d5529b1ae320830c3aebc7132666b38",
+      "merged_pr": 71,
+      "squash_merge_sha": "d379323a7092d07f6af1ab0680542609f9a7a69f"
+    },
+    {
+      "name": "chore/mit-license",
+      "sha": "aadb037065aa21a86ae530e84acf189425e7a31c",
+      "merged_pr": 4,
+      "squash_merge_sha": "2b84eb38d18bc4fea52a18902ab0229250bd302a"
+    },
+    {
+      "name": "chore/nikas-brand-refresh-20260902",
+      "sha": "ba53dd2923ee45acd9692e8a0d0228ae6d2dbaa4",
+      "merged_pr": 68,
+      "squash_merge_sha": "388bf4454abb39e24a0030c7103e8752d4db2cc1"
+    },
+    {
+      "name": "ci/enforce-self-contained-frontend",
+      "sha": "f268c6193e81d3d9dfdd48c4131af2ed6c54e8b0",
+      "merged_pr": 17,
+      "squash_merge_sha": "c3d67b1f1d93a23533c1aa3518a2f7f4c6e152a1"
+    },
+    {
+      "name": "codex/beta-unified-header-20260914",
+      "sha": "125a1aacefe09501febb9c3254734530801ea7e7",
+      "merged_pr": 80,
+      "squash_merge_sha": "785c4589af5c21bbd9c81a2b201f3d325c1669d0"
+    },
+    {
+      "name": "codex/hierarchical-title-navigation",
+      "sha": "75a39d7426f1a74ee6dc75db50ccca7365333c20",
+      "merged_pr": 77,
+      "squash_merge_sha": "92ad94231556862e0f491ab6a880c9a1c8765d7e"
+    },
+    {
+      "name": "codex/panel-lifecycle-before-refresh",
+      "sha": "d27cd0848635c62ccdf45566f0fa951a8d8bcddf",
+      "merged_pr": 72,
+      "squash_merge_sha": "dbd3ad4786811a38038911523147e1660ae9d9a0"
+    },
+    {
+      "name": "codex/stark-ui-0.9.8-overview-header",
+      "sha": "fa924a3db8a18f1f7a866dd5ded5a5ef09c06ec2",
+      "merged_pr": 78,
+      "squash_merge_sha": "331a7dcad89cc8e85d9a4c93f200828175c022db"
+    },
+    {
+      "name": "codex/unified-header-v23-20260914",
+      "sha": "eac81d3c23107c44e411b8124e9c94c84791a1a4",
+      "merged_pr": 79,
+      "squash_merge_sha": "61abd9a798dc97480d041f240229d123a6494eb7"
+    },
+    {
+      "name": "docs/nikas-ui-navigation-v1.8",
+      "sha": "c0630ba02d81e880cbb9d459b06d4f93f3d674f7",
+      "merged_pr": 64,
+      "squash_merge_sha": "50bef6fe8f2c0ef844239aeb9362f70c59a0122c"
+    },
+    {
+      "name": "docs/nikas-ui-standard-v1.5",
+      "sha": "260b23dfcd6a5f909d818a558b2c37eb7bcc435e",
+      "merged_pr": 45,
+      "squash_merge_sha": "4b04cf5984171fffd1a41f150753fbd7e06abaeb"
+    },
+    {
+      "name": "docs/specialized-panel-shell-v1",
+      "sha": "cb069137b17e3964b74b4a9af634eecc40654fed",
+      "merged_pr": 28,
+      "squash_merge_sha": "cd4a8b1f0db9a9e82911a42b7f87685ca9e57d44"
+    },
+    {
+      "name": "docs/specialized-panel-shell-v1-1",
+      "sha": "9a947e1aa85b9ad811b5e9b76d535d1432dd7e4a",
+      "merged_pr": 31,
+      "squash_merge_sha": "41970c84a58f72d3e69e0b77293faefa820df60f"
+    },
+    {
+      "name": "docs/specialized-panel-standard-v12",
+      "sha": "d147f6e221e8e16d0bf0682ec60024b1b4c05f6e",
+      "merged_pr": 33,
+      "squash_merge_sha": "a01a7645cb8362908c7d9c6667faf12f1079a44a"
+    },
+    {
+      "name": "docs/v1.3-production",
+      "sha": "34428dc7d30a6fe242ab5ee191ad90c88129c78d",
+      "merged_pr": 7,
+      "squash_merge_sha": "494daea44b573e7c4a7fea43d8d1ec22b592f1e8"
+    },
+    {
+      "name": "feat/connection-indicator-v0.6.6",
+      "sha": "1da80317bbbc504065386f85c5322b6aaccd7003",
+      "merged_pr": 47,
+      "squash_merge_sha": "882cee0192e70de8c1fb090b80046fdfdb6383d0"
+    },
+    {
+      "name": "feat/device-selector-status-lamps-v094",
+      "sha": "a53898e4f232c54a6bab04d67fbc17ec309c43a5",
+      "merged_pr": 70,
+      "squash_merge_sha": "3b0c35aa471f997d38fd184828a0c8aaebe8a9ea"
+    },
+    {
+      "name": "feat/nikas-ui-standard-v1.5-runtime",
+      "sha": "37e901a8ad38eb4f67a58b2064781d9b3b4b8836",
+      "merged_pr": 46,
+      "squash_merge_sha": "27c2256e703ae396ad2c80e8606fcb1f91b18df1"
+    },
+    {
+      "name": "feat/overview-battery-details-v0.7.0",
+      "sha": "ae989aa2f423527e85a7007337e196ca76dcafb6",
+      "merged_pr": 51,
+      "squash_merge_sha": "3f47ba485e65b4300a4adc484f270fd7c4389cae"
+    },
+    {
+      "name": "feat/ui-v080-standard-v16",
+      "sha": "977a64a9b0f63a8efa1820a1c92abc5bff61d582",
+      "merged_pr": 55,
+      "squash_merge_sha": "29f50e2207a9cbbeecf8feee03fe223349f8fdab"
+    },
+    {
+      "name": "feat/unified-integration-icon-20260902",
+      "sha": "b8c3a1b452dc9e4235447b2fd81fa38ec4dcff03",
+      "merged_pr": 67,
+      "squash_merge_sha": "cc498c46e8f5d8393acaf911f3d0df9ce8e07531"
+    },
+    {
+      "name": "feature/event-entities-v1.4",
+      "sha": "7d08027fded56e7b398c32bbab4b294062ad4311",
+      "merged_pr": 8,
+      "squash_merge_sha": "30dfd737aa8c024ac7a88d62741b3289ba312ef1"
+    },
+    {
+      "name": "feature/extended-telemetry-v1.3",
+      "sha": "b08c4c81ba12507982d601f17fde0d336dd4115d",
+      "merged_pr": 6,
+      "squash_merge_sha": "6c635263ce8e989f12fa8627db2e2ecd364653c3"
+    }
+  ]
+}
