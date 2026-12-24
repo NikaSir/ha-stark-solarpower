@@ -173,3 +173,126 @@ class SharedTokenRaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SequenceSession:
+    """Fake transport recording actual HTTP attempts, never touching the cloud."""
+    def __init__(self, responses):
+        self.responses = iter(responses)
+        self.requests = []
+        self.starts = []
+
+    def get(self, url):
+        self.starts.append(time.monotonic())
+        self.requests.append(url)
+        return next(self.responses)
+
+
+def login_response():
+    return FakeResponse(payload={"err": 0, "dat": {
+        "token": "test-token", "secret": "test-secret", "expire": 3600,
+    }})
+
+
+class AccountRateLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_vendor_limit_stops_other_requests_without_reauth(self):
+        rejected = FakeResponse(payload={"err": 13, "desc": "ERR_OVER_LIMITED"})
+        session = SequenceSession([login_response(), rejected, login_response(), FakeResponse()])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        for _ in range(2):
+            with self.assertRaises(API.SolarPowerError):
+                await client._async_request("querySPDeviceLastData")
+        self.assertEqual(len(session.requests), 2)
+        self.assertEqual(client.request_metrics["rate_limited"], 1)
+        self.assertEqual(client.request_metrics["cooldown_skipped"], 1)
+        self.assertEqual(client.request_metrics["login_requests"], 1)
+        self.assertEqual(client.request_metrics["primary_requests"], 1)
+        self.assertEqual(client.request_metrics["extended_requests"], 0)
+
+    async def test_http_429_retry_after_is_shared_and_does_not_fallback(self):
+        rejected = FakeResponse(error=ClientResponseError(429))
+        rejected.status = 429
+        rejected.headers = {"Retry-After": "120"}
+        session = SequenceSession([rejected, login_response(), FakeResponse(), FakeResponse()])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        clock = [100.0]
+        from types import SimpleNamespace
+        with patch.object(API, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time)):
+            for tick in (100, 219):
+                clock[0] = tick
+                with self.assertRaises(API.SolarPowerError):
+                    await client._async_request("querySPDeviceLastData")
+            self.assertEqual(len(session.requests), 1)
+            self.assertGreater(client.request_metrics["cooldown_remaining_seconds"], 0)
+            clock[0] = 220
+            await client.async_login()
+            self.assertEqual(len(session.requests), 2)
+            self.assertEqual(client.transport_scheme, "https")
+
+    async def test_no_record_not_treated_as_auth_failure(self):
+        session = SequenceSession([
+            login_response(), FakeResponse(payload={"err": 12, "desc": "ERR_NO_RECORD"}),
+            login_response(), FakeResponse(),
+        ])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        with self.assertRaises(API.SolarPowerApiError):
+            await client._async_request("querySPDeviceLastData")
+        self.assertEqual(len(session.requests), 2)
+
+    async def test_parallel_http_requests_are_serialized(self):
+        active = 0
+        high_water = 0
+        class Response(FakeResponse):
+            async def __aenter__(self):
+                nonlocal active, high_water
+                active += 1
+                high_water = max(high_water, active)
+                await asyncio.sleep(0)
+                return self
+            async def __aexit__(self, *args):
+                nonlocal active
+                active -= 1
+                return False
+        session = SequenceSession([login_response(), Response(), Response()])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        await asyncio.gather(client._async_request("one"), client._async_request("two"))
+        self.assertEqual(high_water, 1)
+        self.assertEqual(len(session.requests), 3)
+        self.assertTrue(all(b - a >= 0.99 for a, b in zip(session.starts, session.starts[1:])))
+
+    async def test_vendor_limit_during_login_is_not_invalid_auth(self):
+        rejected = FakeResponse(payload={"err": 13, "desc": "ERR_OVER_LIMITED"})
+        session = SequenceSession([rejected, login_response()])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        with self.assertRaises(API.SolarPowerRateLimitError):
+            await client.async_login()
+        self.assertEqual(len(session.requests), 1)
+        self.assertGreaterEqual(client.request_metrics["cooldown_remaining_seconds"], 299)
+        self.assertEqual(client.request_metrics["reauth_requests"], 0)
+
+    async def test_http_retry_after_date(self):
+        from datetime import UTC, datetime, timedelta
+        from email.utils import format_datetime
+        rejected = FakeResponse(error=ClientResponseError(429))
+        rejected.status = 429
+        rejected.headers = {"Retry-After": format_datetime(datetime.now(UTC) + timedelta(seconds=120))}
+        session = SequenceSession([rejected])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        with self.assertRaises(API.SolarPowerRateLimitError):
+            await client.async_login()
+        self.assertLessEqual(client.request_metrics["cooldown_remaining_seconds"], 120)
+        self.assertGreaterEqual(client.request_metrics["cooldown_remaining_seconds"], 118)
+
+    async def test_concurrent_peer_is_suppressed_on_vendor_limit(self):
+        rejected = FakeResponse(payload={"err": 13, "desc": "ERR_OVER_LIMITED"})
+        session = SequenceSession([login_response(), rejected, FakeResponse()])
+        client = API.StarkSolarPowerApi(session, "user", "password")
+        results = await asyncio.gather(
+            client._async_request("querySPDeviceLastData"),
+            client._async_request("queryDeviceLastData"),
+            return_exceptions=True,
+        )
+        self.assertTrue(all(isinstance(result, API.SolarPowerRateLimitError) for result in results))
+        self.assertEqual(len(session.requests), 2)
+        self.assertEqual(client.request_metrics["reauth_requests"], 0)
+        self.assertEqual(client.request_metrics["cooldown_skipped"], 1)

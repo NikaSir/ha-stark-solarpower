@@ -1,6 +1,6 @@
 # Stark SolarPower for Home Assistant
 
-> Current published GitHub prerelease: [**1.9.11-beta013**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013) / UI **0.9.11-beta008**. It retains the last measured readings in gray during interruption. Candidate **1.9.11-beta014** (same UI version) strengthens operational entity and event validity; publication and device acceptance are separate steps.
+> Current published GitHub prerelease: [**1.9.11-beta013**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013) / UI **0.9.11-beta008**. It retains the last measured readings in gray during interruption. Candidate **1.9.11-beta015** (same UI version) retains the beta014 measurement-validity fixes and reduces account cloud traffic; publication and device acceptance are separate steps.
 
 ![Stark SolarPower integration icon](custom_components/stark_solarpower/brand/icon.png)
 
@@ -14,7 +14,7 @@ The integration has been field-tested on two STARK Country Online 1000 VA UPS de
 
 ## Features
 
-- Cloud polling every 60 seconds.
+- Normal primary cloud polling every 180 seconds per UPS; the local coordinator checks freshness every 60 seconds. A UPS last seen on battery retains one-minute polling.
 - Read-only operation: the integration does not send UPS control or configuration commands.
 - Automatic device discovery from the SolarPower account.
 - Stable device identity based on Wi-Fi module PN.
@@ -32,7 +32,7 @@ The integration has been field-tested on two STARK Country Online 1000 VA UPS de
 - Manual **Refresh all UPS** button.
 - HTTPS transport when supported by the SolarPower endpoint.
 - Detailed SolarPower telemetry is normally sampled every 5 minutes; while a UPS reports Battery Mode it is sampled every 60 seconds so remaining runtime follows the physical display.
-- Failed detailed telemetry is retried on the next normal 60-second coordinator pass.
+- Failed detailed telemetry is retried on the next normal 60-second coordinator pass, subject to the shared cooldown.
 - Diagnostics retain the full normalized detailed field set with credentials and tokens excluded.
 
 ## Integration-owned UPS panel
@@ -67,7 +67,7 @@ See `docs/PANEL.md` for the UX contract, failure-state matrix and `ha-contract-g
 
 The event layer is edge-triggered. It does not synthesize events from vendor RAW alarm-history fields and it does not replay a transition when Home Assistant starts.
 
-In the beta014 candidate, a missing or untrustworthy observation leaves the last confirmed operating state unchanged for edge detection. After an interruption or unknown mode, a newly confirmed different mode emits one transition; the exact time of the physical change during the gap is unknown. A recovered connection alone is not evidence that battery operation or Fault Mode has ended. The first valid observation after startup without a baseline establishes that baseline without generating an event.
+Since beta014, a missing or untrustworthy observation leaves the last confirmed operating state unchanged for edge detection. After an interruption or unknown mode, a newly confirmed different mode emits one transition; the exact time of the physical change during the gap is unknown. A recovered connection alone is not evidence that battery operation or Fault Mode has ended. The first valid observation after startup without a baseline establishes that baseline without generating an event.
 
 Per UPS, the integration exposes event entities for:
 
@@ -117,11 +117,16 @@ SolarPower cloud updates can lag the physical UPS by roughly 2–3 minutes. The 
 - the calculated age of that snapshot;
 - the slower detailed-telemetry endpoint.
 
-The default primary stale threshold is **360 seconds (6 minutes)**. In beta014, live operational sensors and mode events require a successful coordinator update, a connected device, a timestamp no later than its fetch time or the current time, an age at most six minutes, and no outstanding interruption marker. Mode events additionally require a recognized mode. When a sample fails these checks, operational values are unavailable rather than presenting old measurements as current. A recovered link and data freshness remain separate diagnostics; extended live values also require the detailed endpoint's data. Last valid timestamped numeric readings can still be retained for gray display. Automations must treat unavailable as unknown, not as a normal mode or a zero measurement.
+The default primary stale threshold is **360 seconds (6 minutes)**. Since beta014, live operational sensors and mode events require a successful coordinator update, a connected device, a timestamp no later than its fetch time or the current time, an age at most six minutes, and no outstanding interruption marker. Mode events additionally require a recognized mode. When a sample fails these checks, operational values are unavailable rather than presenting old measurements as current. A recovered link and data freshness remain separate diagnostics; extended live values also require the detailed endpoint's data. Last valid timestamped numeric readings can still be retained for gray display. Automations must treat unavailable as unknown, not as a normal mode or a zero measurement.
 
-Primary telemetry is normally polled every 60 seconds. After a cloud request fails, retries for the affected UPS are spaced at 60, 120, 240, then at most 300 seconds until communication returns. A UPS last seen in Battery Mode keeps 60-second retry attempts. A manual refresh bypasses the retry delay. The first failure produces a warning; subsequent failures are logged at debug level, and recovery is logged once. During an outage, the UPS remains unavailable and old detailed values are not used as current data; recovery refreshes detailed telemetry before merging it again.
+Primary telemetry is normally polled every 180 seconds per UPS; a separate 60-second coordinator tick checks freshness and keeps the last measured timestamps unchanged on skipped polls. A UPS reporting Battery Mode continues one-minute polling. After a cloud request fails, retries for the affected UPS are spaced at 60, 120, 240, then at most 300 seconds until communication returns. A UPS last seen in Battery Mode keeps 60-second retry attempts. A manual refresh bypasses the per-device retry delay but never bypasses the shared cloud cooldown. The first failure produces a warning; subsequent failures are logged at debug level, and recovery is logged once. During an outage, the UPS remains unavailable and old detailed values are not used as current data; recovery refreshes detailed telemetry before merging it again.
 
-Detailed telemetry is intentionally sampled every 5 minutes. If the latest detailed request for one UPS fails, cached detailed values remain in diagnostics but are not merged into live entities. The integration retries the detailed request on the next normal 60-second pass.
+Detailed telemetry is independently sampled every 5 minutes per connected UPS, and every minute for a UPS reporting Battery Mode. If the latest detailed request for one UPS fails, cached detailed values remain in diagnostics but are not merged into live entities. The integration retries the detailed request on the next normal 60-second pass, subject to the account-wide cooldown.
+
+For beta015, all HTTP attempts (including login, discovery and manual refresh) share a single client-level lock with at least one second between request starts. HTTP 429 and the vendor's `ERR_OVER_LIMITED` (decimal 13) pause requests for the entire account; HTTP `Retry-After` supports delta-seconds and HTTP dates, otherwise the conservative candidate default is 300 seconds. A rate-limit response does not trigger token renewal or HTTP fallback; skipped cooldown requests do not reach the server. `ERR_NO_RECORD` (12) also does not renew the session. These are client-side safeguards, not a claimed vendor quota.
+
+Diagnostics report real HTTP attempts (primary, detailed, discovery and login counts), repeated login attempts, successful API responses, errors/timeout categories, rate-limit responses, skipped requests and remaining cooldown. Counters and cooldown are in memory for the lifetime of the client. Theoretical nominal telemetry-only traffic for two idle UPS devices is 1,536 requests/day (previously 3,456), excluding retries, manual requests, authentication and discovery; actual rates must be measured. With cloud snapshot and polling phases independent, the unchanged six-minute freshness threshold may be crossed between successful polls; this is intentionally reported as stale rather than fabricating current data. Cloud polling is monitoring, not a real-time UPS protection or power-failure detection mechanism.
+
 
 ## Validated detailed fields
 

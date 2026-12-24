@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import EXTENDED_UPDATE_INTERVAL, STALE_AFTER
+from .const import EXTENDED_UPDATE_INTERVAL, PRIMARY_UPDATE_INTERVAL, STALE_AFTER
 from .coordinator import StarkSolarPowerCoordinator
 from .helpers import data_age_seconds, is_data_stale
 
@@ -21,7 +21,10 @@ async def async_get_config_entry_diagnostics(
         "account": {
             "username": entry.data.get(CONF_USERNAME),
             "profile": "wifiapp.volfw.solarpower",
-            "polling_seconds": int(coordinator.update_interval.total_seconds()),
+            "polling_seconds": int(PRIMARY_UPDATE_INTERVAL.total_seconds()),
+            "coordinator_tick_seconds": int(coordinator.update_interval.total_seconds()),
+            "battery_polling_seconds": int(coordinator.update_interval.total_seconds()),
+            "request_metrics": coordinator.api.request_metrics,
             "extended_polling_seconds": int(
                 EXTENDED_UPDATE_INTERVAL.total_seconds()
             ),

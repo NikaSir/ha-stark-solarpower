@@ -6,6 +6,14 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta015 / UI 0.9.11-beta008 — candidate, 2026-12-24
+
+- Reduce normal primary polling to 180 seconds per UPS while the coordinator checks freshness every minute. Keep independent five-minute detailed polling and one-minute primary/detailed polling for the UPS last seen on battery.
+- Retain the previous snapshot, connection result and measurement timestamp on intentional idle ticks; preserve beta014 sample validity and interruption semantics.
+- Serialize actual account HTTP attempts with one-second minimum start spacing. Respect HTTP 429 / Retry-After (seconds or date) and vendor code 13 with a shared cooldown (300 seconds when no valid server delay is supplied); do not reauthenticate or fall back to HTTP on rate limits. Code 12 is not an authentication failure.
+- Add request outcome and cooldown diagnostics; no entity IDs, config-entry schemas, Recorder settings, stale threshold or frontend bundle changes.
+- Compare cloud stability, data freshness and request counts during a controlled 24-hour trial only after the existing observation is complete.
+
 ### Integration 1.9.11-beta014 / UI 0.9.11-beta008 — candidate, 2026-12-20
 
 - Apply one primary-measurement validity check to live sensors, on-battery state and battery/fault events. A connection recovery without a newer valid measurement does not revive cached operational values.
