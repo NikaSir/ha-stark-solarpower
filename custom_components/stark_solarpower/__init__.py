@@ -27,6 +27,14 @@ PLATFORMS: list[Platform] = [
 PANEL_ENTRY_IDS = "panel_entry_ids"
 
 
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Expose the inert, admin-only diagnostic action in this source candidate."""
+    from .batch_probe_service import async_register_batch_probe
+
+    async_register_batch_probe(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Stark SolarPower while keeping the panel independent of cloud I/O."""
     utc_offset = dt_util.now().utcoffset()
@@ -63,6 +71,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a Stark SolarPower config entry."""
+    coordinator = entry.runtime_data
+    if coordinator._batch_probe_active:
+        # A diagnostic in flight has a 15-second I/O deadline. Do not unload
+        # its authenticated context while it still owns the gate.
+        async with coordinator._batch_probe_gate:
+            pass
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         domain_data = hass.data.setdefault(DOMAIN, {})
