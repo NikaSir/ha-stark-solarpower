@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "release/**"
+      - diagnostic/stark-batch-a3-d001
   pull_request:
   workflow_dispatch:
 
@@ -27,3 +28,20 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+
+  a3-target-ha:
+    name: A3 offline / HA 2026.12.3
+    if: github.ref == 'refs/heads/diagnostic/stark-batch-a3-d001'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch official Home Assistant image
+        run: docker pull ghcr.io/home-assistant/home-assistant:2026.12.3
+      - name: Run unit tests and real HA service contract without network
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp \
+            -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
+            -e PYTHONPATH=/repo -e PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint /bin/sh ghcr.io/home-assistant/home-assistant:2026.12.3 \
+            -ec 'python --version; python -c "import aiohttp; print(aiohttp.__version__)"; for test in tests/test_*.py; do python "$test"; done; python tests/ha_batch_probe_smoke.py'
