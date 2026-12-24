@@ -1,0 +1,16 @@
+diagnostic_batch_probe_a3:
+  name: "Diagnostic A3: one batch read"
+  description: "Admin-only diagnostic. Check by default. Execute only once per Core process after a clean observation window and separate confirmation. No changes to UPS telemetry or configuration."
+  fields:
+    execute:
+      name: "Execute the single cloud read"
+      description: "False checks admission only and sends no cloud request."
+      default: false
+      selector:
+        boolean:
+    confirmation:
+      name: "Explicit confirmation"
+      description: "Enter A3_ONE_REQUEST_TWO_UPS only for the separately approved single read."
+      default: ""
+      selector:
+        text:
