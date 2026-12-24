@@ -47,11 +47,20 @@ jobs:
             -e PYTHONPATH=/repo -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
             --entrypoint /bin/sh ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae \
             -ec 'python --version; python -c "import aiohttp; print(aiohttp.__version__)"; python tests/ha_batch_probe_smoke.py; for test in tests/test_batch_probe_a3.py tests/test_cloud_polling_backoff.py tests/test_startup_lifecycle_contract.py tests/test_transport_error_details.py; do python "$test"; done'
-      - name: Add Node.js and pytest to separate regression-only image
+  a3-full-regression:
+    name: A3 full repository regression / HA 2026.12.3
+    if: github.ref == 'refs/heads/diagnostic/stark-batch-a3-d001'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Add Node.js, full ICU locales and pytest to separate regression-only image
         run: |
           docker build --tag stark-a3-regression:local - <<'DOCKERFILE'
           FROM ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
-          RUN apk add --no-cache nodejs && python -m pip install --no-cache-dir --target /opt/a3-test-tools pytest==9.0.2
+          RUN apk add --no-cache nodejs icu-data-full && python -m pip install --no-cache-dir --target /opt/a3-test-tools pytest==9.0.2
           DOCKERFILE
       - name: Run entire repository regression suite without network
         run: |
@@ -60,4 +69,4 @@ jobs:
             -e PYTHONPATH=/repo:/opt/a3-test-tools -e PYTHONDONTWRITEBYTECODE=1 -e HOME=/tmp \
             -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
             --entrypoint /bin/sh stark-a3-regression:local \
-            -ec 'python --version; node --version; python -m pytest --version; for test in tests/test_*.py; do echo "=== $test ==="; python -m pytest -q -p no:cacheprovider "$test"; done'
+            -ec 'python --version; node --version; node -e "if (new Intl.NumberFormat(\"ru-RU\").format(229.6) !== \"229,6\") process.exit(1)"; python -m pytest --version; failed=0; for test in tests/test_*.py; do echo "=== $test ==="; python -m pytest -q -p no:cacheprovider "$test" || failed=1; done; exit "$failed"'
