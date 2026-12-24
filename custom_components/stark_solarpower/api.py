@@ -182,6 +182,9 @@ class StarkSolarPowerApi:
         # Both UPS devices share one vendor token. Serialize login/renewal so
         # simultaneous requests cannot invalidate each other's credentials.
         self._login_lock = asyncio.Lock()
+        # Diagnostic admission only; never consulted by normal polling.
+        self._probe_last_fault_at = time.monotonic()
+        self._probe_last_login_at = time.monotonic()
 
     @staticmethod
     def _salt() -> str:
@@ -221,6 +224,7 @@ class StarkSolarPowerApi:
                     response.raise_for_status()
                     payload = await response.json(content_type=None)
         except (TimeoutError, ClientError, ValueError) as err:
+            self._probe_last_fault_at = time.monotonic()
             if isinstance(err, TimeoutError):
                 detail = "request timed out after 15 seconds"
             elif isinstance(err, ClientResponseError):
@@ -234,9 +238,12 @@ class StarkSolarPowerApi:
             ) from err
 
         if not isinstance(payload, dict):
+            self._probe_last_fault_at = time.monotonic()
             raise SolarPowerConnectionError(
                 "SolarPower returned a non-object response"
             )
+        if payload.get("err", -1) != 0:
+            self._probe_last_fault_at = time.monotonic()
         return payload
 
     async def _get_json(self, query: str) -> dict[str, Any]:
@@ -270,6 +277,7 @@ class StarkSolarPowerApi:
 
     async def async_login(self) -> None:
         """Authenticate without transmitting the clear-text password."""
+        self._probe_last_login_at = time.monotonic()
         salt = self._salt()
         base = self._base(
             "authSource",
@@ -309,6 +317,7 @@ class StarkSolarPowerApi:
 
     def invalidate_session(self) -> None:
         """Expire in-memory credentials without changing the HTTPS transport."""
+        self._probe_last_fault_at = time.monotonic()
         self._token = None
         self._secret = None
         self._token_valid_until = 0.0
