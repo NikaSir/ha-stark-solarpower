@@ -28,6 +28,7 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .extended import async_get_extended_values
+from .batch_probe_guard import BatchProbeWindow, healthy_cycle
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +64,10 @@ class StarkSolarPowerCoordinator(
         self.api = api
         self.devices: dict[str, StarkDeviceInfo] = {}
         self._manual_refresh_lock = asyncio.Lock()
+        # The exclusive A3 probe may only run between complete ordinary cycles.
+        self._batch_probe_gate = asyncio.Lock()
+        self._batch_probe_window = BatchProbeWindow()
+        self._batch_probe_active = False
         self._last_manual_refresh = 0.0
         self._force_primary_refresh = False
         self._primary_failures: dict[str, int] = {}
@@ -112,6 +117,23 @@ class StarkSolarPowerCoordinator(
         )
 
     async def _async_update_data(self) -> dict[str, StarkDeviceSnapshot]:
+        """Run the unchanged polling cycle under the probe exclusion gate."""
+        async with self._batch_probe_gate:
+            try:
+                result = await self._async_update_data_normal()
+            except BaseException:
+                # A cancelled/failed cycle cannot count toward admission.
+                self._batch_probe_window.observe(False, time.monotonic())
+                raise
+            try:
+                healthy = healthy_cycle(self, result)
+            except Exception:
+                # The diagnostic predicate must never break ordinary telemetry.
+                healthy = False
+            self._batch_probe_window.observe(healthy, time.monotonic())
+            return result
+
+    async def _async_update_data_normal(self) -> dict[str, StarkDeviceSnapshot]:
         """Fetch current telemetry, retaining stale snapshots per device."""
         if not self.devices:
             raise UpdateFailed("No Stark SolarPower devices were discovered")
