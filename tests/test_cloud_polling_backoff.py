@@ -114,6 +114,23 @@ def snapshot(device, mode="Line Mode"):
 
 
 class CloudPollingBackoffTests(unittest.TestCase):
+    def test_normal_poll_waits_for_diagnostic_gate(self):
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, None)
+
+        async def run():
+            from unittest.mock import AsyncMock
+            normal = AsyncMock(return_value={})
+            with patch.object(coordinator, "_async_update_data_normal", normal):
+                async with coordinator._batch_probe_gate:
+                    task = asyncio.create_task(coordinator._async_update_data())
+                    await asyncio.sleep(0)
+                    normal.assert_not_awaited()
+                    self.assertFalse(task.done())
+                self.assertEqual(await task, {})
+                normal.assert_awaited_once()
+
+        asyncio.run(run())
+
     def test_link_recovery_retains_interruption_until_new_sample(self):
         device = Device("UPS-1", "Test UPS")
         first = replace(snapshot(device), cloud_timestamp=datetime(2026, 11, 14, 17, 11, tzinfo=UTC))
