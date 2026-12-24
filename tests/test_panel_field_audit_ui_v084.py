@@ -50,11 +50,13 @@ class PanelFieldAuditUiV084Tests(unittest.TestCase):
         self.assertIn('mode == "battery mode"', self.coordinator)
         current_fetch = self.coordinator.index("current_results = await asyncio.gather")
         battery_decision = self.coordinator.index(
-            "refresh_extended = self._extended_refresh_due() or any"
+            "or _snapshot_reports_battery_mode(result)"
         )
         extended_fetch = self.coordinator.index(
             "async_get_extended_values(self.api, device) for device in devices"
         )
+        # The optimizer now checks the mode per UPS, not once for the whole account.
+        # Behavioral coverage is in OptimizedPollingTests.
         self.assertLess(current_fetch, battery_decision)
         self.assertLess(battery_decision, extended_fetch)
         self.assertEqual(

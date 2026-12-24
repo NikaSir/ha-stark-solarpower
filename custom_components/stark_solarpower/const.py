@@ -15,7 +15,10 @@ APP_ID = "wifiapp.volfw.solarpower"
 APP_VERSION = "1.4.0"
 COMPANY_KEY = "bnrl_frRFjEz8Mkn"
 
-UPDATE_INTERVAL = timedelta(seconds=60)
+UPDATE_INTERVAL = timedelta(seconds=60)  # Local coordinator/freshness tick.
+PRIMARY_UPDATE_INTERVAL = timedelta(seconds=180)
+MIN_REQUEST_SPACING_SECONDS = 1.0
+RATE_LIMIT_FALLBACK_SECONDS = 300
 STALE_AFTER = timedelta(minutes=6)
 EXTENDED_UPDATE_INTERVAL = timedelta(minutes=5)
 MANUAL_REFRESH_COOLDOWN_SECONDS = 10

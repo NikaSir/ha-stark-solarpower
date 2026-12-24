@@ -35,8 +35,10 @@ Published tags are treated as immutable.
 
 ## Candidate awaiting review
 
-- Integration `1.9.11-beta014`; UI remains `0.9.11-beta008` (no frontend source or geometry changes).
+- Integration `1.9.11-beta015` (supersedes unpublished beta014); UI remains `0.9.11-beta008` (no frontend source or geometry changes).
 - Operational entities and mode events require a valid primary measurement after an interruption; future or missing timestamps do not establish current measurements. The last confirmed mode is retained across unknown observations in memory, and only a newly confirmed different mode produces a transition.
+- Normal primary polling is 180 seconds; detailed polling stays at five minutes; each UPS last seen on battery retains minute polling. Explicit rate limits cause an account cooldown, not reauthorization. The six-minute stale threshold is unchanged.
+- Before installing, complete the existing baseline observation. Then compare a 24-hour window for attempts, cooldowns, timeout rate, successful polls, stale duration, confirmed battery/fault states and preserved entities; check for additional staleness from slower polling. Roll back to the currently published beta013 if live functionality or freshness deteriorates.
 - No release/tag, installation or activation of new notifications is implied by a reviewable candidate. Before installation, check dependent HA automations and notification producers for explicit handling of unavailable and unknown.
 
 ## Historical beta delivery snapshot — 2026-09-14
@@ -54,7 +56,7 @@ Published tags are treated as immutable.
 2. Select the intended published prerelease by its full tag. For current acceptance, select the [current published beta](#current-published-beta). Install it and restart Home Assistant as required.
 3. Confirm the loaded integration version and panel UI version against the selected release; reopen the panel from a cold client/cache.
 4. Verify the fixed header and bottom menu, device selectors, black Refresh button and completion feedback, scrolling, pinch zoom and reset. Verify telemetry updates without a full panel redraw.
-5. For beta013 and later, verify link versus measurement recovery, independent extended telemetry, unavailable live states, gray retained readings and event deduplication for each UPS. For beta014, verify that an interrupted, stale, future or missing sample cannot establish a battery/fault transition; after a valid new sample, verify one confirmed transition or none if the mode is unchanged. Do not interrupt power or activate notifications as part of this source-only gate.
+5. For beta013 and later, verify link versus measurement recovery, independent extended telemetry, unavailable live states, gray retained readings and event deduplication for each UPS. For beta014 and later, verify that an interrupted, stale, future or missing sample cannot establish a battery/fault transition; after a valid new sample, verify one confirmed transition or none if the mode is unchanged. Do not interrupt power or activate notifications as part of this source-only gate.
 6. Record the installed version, Home Assistant/HACS versions, device/client, checks performed and any errors. Do not mark acceptance complete without this evidence.
 7. Publish stable only after user acceptance and version-consistent checks. Preserve existing published beta/stable tags and releases. Use a new reviewed version for corrections.
 

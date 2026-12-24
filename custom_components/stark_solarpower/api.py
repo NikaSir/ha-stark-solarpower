@@ -6,11 +6,13 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import logging
+from math import ceil, isfinite
 import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 from aiohttp import ClientError, ClientResponseError, ClientSession
 
@@ -19,6 +21,8 @@ from .const import (
     APP_ID,
     APP_VERSION,
     COMPANY_KEY,
+    MIN_REQUEST_SPACING_SECONDS,
+    RATE_LIMIT_FALLBACK_SECONDS,
     VENDOR_GTS_BASE_OFFSET_SECONDS,
 )
 
@@ -35,6 +39,10 @@ class SolarPowerAuthError(SolarPowerError):
 
 class SolarPowerConnectionError(SolarPowerError):
     """Network or response error."""
+
+
+class SolarPowerRateLimitError(SolarPowerConnectionError):
+    """Account-wide cloud cooldown (not an authentication failure)."""
 
 
 class SolarPowerApiError(SolarPowerError):
@@ -155,7 +163,13 @@ def _parse_cloud_timestamp(
 def _looks_like_auth_error(code: Any, description: str) -> bool:
     """Return whether an API error indicates expired or invalid credentials."""
     text = description.upper()
-    return code in {12, 13, 16, 17, 18} or any(
+    # Vendor codes 12 (no record) and 13 (over limit) are not authentication.
+    if (
+        str(code).lower() in {"12", "13", "0x000c", "0x000d"}
+        or "ERR_OVER_LIMITED" in text
+    ):
+        return False
+    return str(code) in {"10", "16"} or any(
         marker in text for marker in ("TOKEN", "AUTH", "PASSWORD", "LOGIN")
     )
 
@@ -182,6 +196,11 @@ class StarkSolarPowerApi:
         # Both UPS devices share one vendor token. Serialize login/renewal so
         # simultaneous requests cannot invalidate each other's credentials.
         self._login_lock = asyncio.Lock()
+        # Shared by discovery, auth, primary, detailed and manual requests.
+        self._request_lock = asyncio.Lock()
+        self._next_request_at = 0.0
+        self._cooldown_until = 0.0
+        self._metrics: Counter[str] = Counter()
 
     @staticmethod
     def _salt() -> str:
@@ -213,31 +232,122 @@ class StarkSolarPowerApi:
             return None
         return self._api_url.split(":", 1)[0]
 
-    async def _get_json_from_url(self, url: str) -> dict[str, Any]:
-        """Fetch one API response from an exact URL."""
-        try:
-            async with asyncio.timeout(15):
-                async with self._session.get(url) as response:
-                    response.raise_for_status()
-                    payload = await response.json(content_type=None)
-        except (TimeoutError, ClientError, ValueError) as err:
-            if isinstance(err, TimeoutError):
-                detail = "request timed out after 15 seconds"
-            elif isinstance(err, ClientResponseError):
-                detail = f"HTTP {err.status}"
-            elif isinstance(err, ClientError):
-                detail = f"network error ({type(err).__name__})"
-            else:
-                detail = "invalid JSON response"
-            raise SolarPowerConnectionError(
-                f"Cannot communicate with SolarPower: {detail}"
-            ) from err
+    @property
+    def request_metrics(self) -> dict[str, int]:
+        """Account counters since client creation; no credentials or signed URLs."""
+        keys = (
+            "requests_total", "login_requests", "reauth_requests",
+            "primary_requests", "extended_requests", "discovery_requests",
+            "successful_responses", "vendor_errors", "http_errors", "timeouts",
+            "network_errors", "invalid_responses", "rate_limited", "cooldown_skipped",
+        )
+        return {
+            **{key: self._metrics[key] for key in keys},
+            "cooldown_remaining_seconds": ceil(
+                max(0.0, self._cooldown_until - time.monotonic())
+            ),
+        }
 
-        if not isinstance(payload, dict):
-            raise SolarPowerConnectionError(
-                "SolarPower returned a non-object response"
-            )
-        return payload
+    def _rate_limited(self, retry_after: str | None = None) -> SolarPowerRateLimitError:
+        """Enter shared cooldown, honoring delta-seconds or HTTP-date."""
+        delay = RATE_LIMIT_FALLBACK_SECONDS
+        if retry_after is not None:
+            try:
+                delay = float(retry_after)
+            except (TypeError, ValueError):
+                try:
+                    retry_at = parsedate_to_datetime(retry_after)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=UTC)
+                    delay = (retry_at - datetime.now(UTC)).total_seconds()
+                except (TypeError, ValueError, OverflowError):
+                    delay = RATE_LIMIT_FALLBACK_SECONDS
+            if not isfinite(delay) or delay < 0:
+                delay = RATE_LIMIT_FALLBACK_SECONDS
+        delay = max(1.0, delay)
+        self._cooldown_until = max(
+            self._cooldown_until, time.monotonic() + delay
+        )
+        self._metrics["rate_limited"] += 1
+        return SolarPowerRateLimitError(
+            f"SolarPower account rate limited; cooldown {ceil(delay)} seconds"
+        )
+
+    async def _get_json_from_url(self, url: str) -> dict[str, Any]:
+        """Serialize actual HTTP attempts and honor account-wide throttling."""
+        async with self._request_lock:
+            now = time.monotonic()
+            if now < self._cooldown_until:
+                self._metrics["cooldown_skipped"] += 1
+                raise SolarPowerRateLimitError(
+                    "SolarPower account cooldown active; "
+                    f"{ceil(self._cooldown_until - now)} seconds remaining"
+                )
+            delay = self._next_request_at - now
+            if delay > 0:
+                await asyncio.sleep(delay)
+            self._next_request_at = time.monotonic() + MIN_REQUEST_SPACING_SECONDS
+            self._metrics["requests_total"] += 1
+            action = parse_qs(urlsplit(url).query).get("action", [""])[0]
+            if action == "querySPDeviceLastData":
+                self._metrics["primary_requests"] += 1
+            elif action == "queryDeviceLastData":
+                self._metrics["extended_requests"] += 1
+            elif action in {"queryDevices", "webQueryDeviceEs"}:
+                self._metrics["discovery_requests"] += 1
+            elif action == "authSource":
+                if self._metrics["login_requests"]:
+                    self._metrics["reauth_requests"] += 1
+                self._metrics["login_requests"] += 1
+            try:
+                async with asyncio.timeout(15):
+                    async with self._session.get(url) as response:
+                        if getattr(response, "status", None) == 429:
+                            self._metrics["http_errors"] += 1
+                            raise self._rate_limited(response.headers.get("Retry-After"))
+                        response.raise_for_status()
+                        payload = await response.json(content_type=None)
+            except (TimeoutError, ClientError, ValueError) as err:
+                if isinstance(err, TimeoutError):
+                    self._metrics["timeouts"] += 1
+                    detail = "request timed out after 15 seconds"
+                elif isinstance(err, ClientResponseError):
+                    self._metrics["http_errors"] += 1
+                    if err.status == 429:
+                        headers = getattr(err, "headers", None)
+                        raise self._rate_limited(
+                            headers.get("Retry-After") if headers else None
+                        ) from None
+                    detail = f"HTTP {err.status}"
+                elif isinstance(err, ClientError):
+                    self._metrics["network_errors"] += 1
+                    detail = f"network error ({type(err).__name__})"
+                else:
+                    self._metrics["invalid_responses"] += 1
+                    detail = "invalid JSON response"
+                raise SolarPowerConnectionError(
+                    f"Cannot communicate with SolarPower: {detail}"
+                ) from None
+
+            if not isinstance(payload, dict):
+                self._metrics["invalid_responses"] += 1
+                raise SolarPowerConnectionError(
+                    "SolarPower returned a non-object response"
+                )
+            code = payload.get("err", -1)
+            description = str(payload.get("desc", payload.get("errorMessage", "")))
+            if code == 0:
+                self._metrics["successful_responses"] += 1
+            else:
+                self._metrics["vendor_errors"] += 1
+                # ERR_OVER_LIMITED (decimal 13 / hex 0x000D) can also
+                # arrive during login itself. Do not retry or renew tokens.
+                if (
+                    str(code).lower() in {"13", "0x000d"}
+                    or "ERR_OVER_LIMITED" in description.upper()
+                ):
+                    raise self._rate_limited()
+            return payload
 
     async def _get_json(self, query: str) -> dict[str, Any]:
         """Fetch one API response, preferring HTTPS when supported."""
@@ -248,6 +358,9 @@ class StarkSolarPowerApi:
         for base_url in API_URLS:
             try:
                 payload = await self._get_json_from_url(f"{base_url}{query}")
+            except SolarPowerRateLimitError:
+                # A limit is account-wide, not a reason to fall back to HTTP.
+                raise
             except SolarPowerConnectionError as err:
                 if first_error is None:
                     first_error = err

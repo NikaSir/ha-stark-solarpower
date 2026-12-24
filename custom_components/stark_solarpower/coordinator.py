@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import (
     SolarPowerAuthError,
     SolarPowerError,
+    SolarPowerRateLimitError,
     StarkDeviceInfo,
     StarkDeviceSnapshot,
     StarkSolarPowerApi,
@@ -25,6 +26,7 @@ from .const import (
     DOMAIN,
     EXTENDED_UPDATE_INTERVAL,
     MANUAL_REFRESH_COOLDOWN_SECONDS,
+    PRIMARY_UPDATE_INTERVAL,
     UPDATE_INTERVAL,
 )
 from .extended import async_get_extended_values
@@ -80,14 +82,15 @@ class StarkSolarPowerCoordinator(
         self._last_manual_refresh = 0.0
         self._force_primary_refresh = False
         self._primary_failures: dict[str, int] = {}
-        self._primary_retry_at: dict[str, float] = {}
-        self._last_extended_refresh = 0.0
+        self._primary_due_at: dict[str, float] = {}
+        self._extended_due_at: dict[str, float] = {}
         self._force_extended_refresh = True
         self.extended_values: dict[str, dict[str, Any]] = {}
         self.extended_fetched_at: dict[str, datetime] = {}
         self.extended_errors: dict[str, str | None] = {}
         self.extended_attempted_at: dict[str, datetime] = {}
         self._extended_failures: dict[str, int] = {}
+        self._extended_session_failures: dict[str, int] = {}
         self._last_extended_session_reset = float("-inf")
 
     async def async_manual_refresh(self) -> bool:
@@ -118,12 +121,19 @@ class StarkSolarPowerCoordinator(
 
         self.devices = {device.pn: device for device in discovered}
 
-    def _extended_refresh_due(self) -> bool:
-        """Return whether slow-changing detailed telemetry should be refreshed."""
-        return self._force_extended_refresh or (
-            time.monotonic() - self._last_extended_refresh
-            >= EXTENDED_UPDATE_INTERVAL.total_seconds()
-        )
+    def _values_with_extended(
+        self, pn: str, values: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Merge only currently valid details, retaining primary sample timing."""
+        merged = {
+            key: value for key, value in values.items() if not key.startswith("ext_")
+        }
+        if self.extended_errors.get(pn) is None:
+            merged.update({
+                f"ext_{key}": value
+                for key, value in self.extended_values.get(pn, {}).items()
+            })
+        return merged
 
     async def _async_update_data(self) -> dict[str, StarkDeviceSnapshot]:
         """Fetch current telemetry, retaining stale snapshots per device."""
@@ -139,7 +149,7 @@ class StarkSolarPowerCoordinator(
             for device in all_devices
             if force_primary
             or _snapshot_reports_battery_mode((self.data or {}).get(device.pn))
-            or now >= self._primary_retry_at.get(device.pn, 0.0)
+            or now >= self._primary_due_at.get(device.pn, 0.0)
         ]
         current_results = await asyncio.gather(
             *(self.api.async_get_snapshot(device) for device in polled_devices),
@@ -148,46 +158,46 @@ class StarkSolarPowerCoordinator(
         current_by_pn = dict(
             zip((device.pn for device in polled_devices), current_results, strict=True)
         )
-        devices = [
-            device
-            for device, result in zip(polled_devices, current_results, strict=True)
-            if isinstance(result, StarkDeviceSnapshot)
-        ]
-
-        # Most detailed values change slowly and remain on the five-minute
-        # cadence. Battery remaining time is the exception verified on real
-        # hardware: the UPS display counts it down while battery power is
-        # active. Refresh the detailed endpoint on every normal 60-second
-        # coordinator pass whenever a fresh snapshot reports Battery Mode.
-        refresh_extended = self._extended_refresh_due() or any(
-            _snapshot_reports_battery_mode(result) for result in current_results
+        # Primary and detailed endpoints have independent per-device
+        # cadences. A known healthy primary snapshot may support a scheduled
+        # detailed poll even on a tick where primary polling is not due.
+        devices = []
+        for device in all_devices:
+            pn = device.pn
+            result = current_by_pn.get(pn)
+            if pn not in current_by_pn and self.last_update_success:
+                result = (self.data or {}).get(pn)
+            if not isinstance(result, StarkDeviceSnapshot) or not result.available:
+                continue
+            if (
+                self._force_extended_refresh
+                or _snapshot_reports_battery_mode(result)
+                or (pn in current_by_pn and self._primary_failures.get(pn, 0) > 0)
+                or now >= self._extended_due_at.get(pn, 0.0)
+            ):
+                devices.append(device)
+        extended_results = await asyncio.gather(
+            *(async_get_extended_values(self.api, device) for device in devices),
+            return_exceptions=True,
         )
-        refresh_extended = refresh_extended or any(
-            isinstance(result, StarkDeviceSnapshot)
-            and self._primary_failures.get(device.pn, 0) > 0
-            for device, result in zip(polled_devices, current_results, strict=True)
-        )
-        extended_results = (
-            await asyncio.gather(
-                *(async_get_extended_values(self.api, device) for device in devices),
-                return_exceptions=True,
-            )
-            if refresh_extended and devices
-            else []
+        extended_by_pn = dict(
+            zip((device.pn for device in devices), extended_results, strict=True)
         )
 
         auth_error: SolarPowerAuthError | None = None
-        extended_failed = False
         renew_cloud_session = False
 
-        if refresh_extended and devices:
-            self._last_extended_refresh = time.monotonic()
+        if devices:
             self._force_extended_refresh = False
             fetched_at = datetime.now(tz=UTC)
             for device, result in zip(devices, extended_results, strict=True):
                 self.extended_attempted_at[device.pn] = fetched_at
                 if isinstance(result, dict):
                     failures = self._extended_failures.pop(device.pn, 0)
+                    self._extended_session_failures.pop(device.pn, None)
+                    self._extended_due_at[device.pn] = (
+                        now + EXTENDED_UPDATE_INTERVAL.total_seconds()
+                    )
                     self.extended_values[device.pn] = result
                     self.extended_fetched_at[device.pn] = fetched_at
                     self.extended_errors[device.pn] = None
@@ -199,7 +209,6 @@ class StarkSolarPowerCoordinator(
                         )
                     continue
 
-                extended_failed = True
                 if isinstance(result, SolarPowerAuthError):
                     auth_error = result
                 # Vendor/transport errors are already sanitized in the API
@@ -213,6 +222,7 @@ class StarkSolarPowerCoordinator(
                 self.extended_errors[device.pn] = error_text
                 failures = self._extended_failures.get(device.pn, 0) + 1
                 self._extended_failures[device.pn] = failures
+                self._extended_due_at[device.pn] = now + UPDATE_INTERVAL.total_seconds()
                 if failures == 1:
                     _LOGGER.warning(
                         "Cannot update extended telemetry for %s: %s",
@@ -230,12 +240,24 @@ class StarkSolarPowerCoordinator(
                 # branch. Repeated detailed failures despite primary success
                 # may indicate a stale vendor session; renew it no more than
                 # once per 30 minutes per account (not per UPS).
-                if failures >= 3:
-                    renew_cloud_session = True
+                # Explicit throttling must never induce another login.
+                if isinstance(result, SolarPowerRateLimitError):
+                    self._extended_session_failures.pop(device.pn, None)
+                else:
+                    session_failures = (
+                        self._extended_session_failures.get(device.pn, 0) + 1
+                    )
+                    self._extended_session_failures[device.pn] = session_failures
+                    if session_failures >= 3:
+                        renew_cloud_session = True
 
             if (
                 renew_cloud_session
                 and auth_error is None
+                and not any(
+                    isinstance(result, SolarPowerRateLimitError)
+                    for result in extended_results
+                )
                 and time.monotonic() - self._last_extended_session_reset >= 1800
             ):
                 self.api.invalidate_session()
@@ -245,17 +267,6 @@ class StarkSolarPowerCoordinator(
                     "the cloud session on the next scheduled request"
                 )
 
-            # A failed detailed request should not leave live extended values
-            # looking current for another full 5-minute cycle. Retry on the
-            # next normal 60-second coordinator pass instead.
-            if extended_failed:
-                retry_delay = UPDATE_INTERVAL.total_seconds()
-                interval = EXTENDED_UPDATE_INTERVAL.total_seconds()
-                self._last_extended_refresh = time.monotonic() - max(
-                    0.0,
-                    interval - retry_delay,
-                )
-
         updated: dict[str, StarkDeviceSnapshot] = {}
         successes = 0
 
@@ -263,38 +274,34 @@ class StarkSolarPowerCoordinator(
             if device.pn not in current_by_pn:
                 previous = (self.data or {}).get(device.pn)
                 if previous is not None:
-                    updated[device.pn] = replace(
-                        previous,
-                        available=False,
-                        interrupted_sample_at=_interruption_cutoff(previous),
-                    )
+                    if not self.last_update_success:
+                        updated[device.pn] = replace(
+                            previous,
+                            available=False,
+                            interrupted_sample_at=_interruption_cutoff(previous),
+                        )
+                    elif device.pn in extended_by_pn:
+                        updated[device.pn] = replace(
+                            previous,
+                            values=self._values_with_extended(device.pn, previous.values),
+                        )
+                    else:
+                        # Intentional idle/backoff tick: preserve actual last
+                        # link result and timestamps, never synthesize an outage.
+                        updated[device.pn] = previous
                 continue
 
             result = current_by_pn[device.pn]
             if isinstance(result, StarkDeviceSnapshot):
                 failures = self._primary_failures.pop(device.pn, 0)
-                self._primary_retry_at.pop(device.pn, None)
+                self._primary_due_at[device.pn] = now + PRIMARY_UPDATE_INTERVAL.total_seconds()
                 if failures:
                     _LOGGER.info(
                         "Cloud telemetry restored for %s after %s failed polls",
                         device.name,
                         failures,
                     )
-                values = dict(result.values)
-
-                # Detailed telemetry is merged only after a successful latest
-                # detailed poll. Cached raw values remain in diagnostics, but
-                # entities become unavailable while the detailed endpoint is
-                # currently failing.
-                if self.extended_errors.get(device.pn) is None:
-                    values.update(
-                        {
-                            f"ext_{key}": value
-                            for key, value in self.extended_values.get(
-                                device.pn, {}
-                            ).items()
-                        }
-                    )
+                values = self._values_with_extended(device.pn, result.values)
 
                 previous = (self.data or {}).get(device.pn)
                 interrupted = previous.interrupted_sample_at if previous else None
@@ -320,7 +327,9 @@ class StarkSolarPowerCoordinator(
                 auth_error = result
 
             previous = (self.data or {}).get(device.pn)
-            error_text = str(result)
+            error_text = (
+                str(result) if isinstance(result, SolarPowerError) else type(result).__name__
+            )
             failures = self._primary_failures.get(device.pn, 0) + 1
             self._primary_failures[device.pn] = failures
             self.extended_errors[device.pn] = f"Primary telemetry unavailable: {error_text}"
@@ -331,7 +340,7 @@ class StarkSolarPowerCoordinator(
                 if _snapshot_reports_battery_mode(previous)
                 else min(UPDATE_INTERVAL.total_seconds() * 2 ** min(failures - 1, 3), 300)
             )
-            self._primary_retry_at[device.pn] = now + retry_seconds
+            self._primary_due_at[device.pn] = now + retry_seconds
             if failures == 1:
                 _LOGGER.warning("Cannot update %s: %s", device.name, error_text)
             else:
@@ -351,7 +360,7 @@ class StarkSolarPowerCoordinator(
         if successes == 0 and not updated:
             first_error = next(
                 (
-                    str(result)
+                    str(result) if isinstance(result, SolarPowerError) else type(result).__name__
                     for result in current_results
                     if isinstance(result, Exception)
                 ),

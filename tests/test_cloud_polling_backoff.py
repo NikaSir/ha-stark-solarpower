@@ -55,6 +55,7 @@ def _load_coordinator():
     api = ModuleType("custom_components.stark_solarpower.api")
     api.SolarPowerAuthError = type("SolarPowerAuthError", (Exception,), {})
     api.SolarPowerError = type("SolarPowerError", (Exception,), {})
+    api.SolarPowerRateLimitError = type("SolarPowerRateLimitError", (api.SolarPowerError,), {})
 
     @dataclass(frozen=True)
     class StarkDeviceInfo:
@@ -212,7 +213,7 @@ class CloudPollingBackoffTests(unittest.TestCase):
         coordinator.devices = {device.pn: device}
         coordinator.data = {device.pn: snapshot(device)}
         coordinator._force_extended_refresh = False
-        coordinator._last_extended_refresh = 100.0
+        coordinator._extended_due_at[device.pn] = 400.0
         coordinator.extended_values[device.pn] = {"positive_bus_voltage": 300}
         coordinator.extended_errors[device.pn] = None
         clock = [160.0]
@@ -243,7 +244,7 @@ class CloudPollingBackoffTests(unittest.TestCase):
                 with self.assertLogs(COORDINATOR._LOGGER, level="INFO") as logged:
                     for moment, expected_calls in (
                         (100, 1), (160, 2), (220, 2),
-                        (280, 3), (340, 3), (520, 4), (580, 5),
+                        (280, 3), (340, 3), (520, 4), (580, 4),
                     ):
                         clock[0] = moment
                         coordinator.data = await coordinator._async_update_data()
@@ -462,3 +463,90 @@ class LastSnapshotOverviewTests(unittest.TestCase):
             helpers.last_snapshot_readings(Snapshot(device, raw, None, now)), {}
         )
         self.assertFalse(retained.available)
+
+
+class OptimizedPollingTests(unittest.TestCase):
+    def test_idle_primary_polling_is_three_minutes_without_false_outage(self):
+        device = Device("UPS-1", "Test UPS")
+        first = snapshot(device)
+        second = snapshot(device)
+        api = ScriptedCloud(device, [first, second, second, second, second, second])
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        clock = [100.0]
+
+        async def run():
+            with patch.object(COORDINATOR.time, "monotonic", side_effect=lambda: clock[0]):
+                for tick, primary, detailed in (
+                    (100, 1, 1), (160, 1, 1), (220, 1, 1),
+                    (280, 2, 1), (340, 2, 1), (400, 2, 2),
+                ):
+                    clock[0] = tick
+                    coordinator.data = await coordinator._async_update_data()
+                    outcome = coordinator.data[device.pn]
+                    self.assertTrue(outcome.available)
+                    self.assertIsNone(outcome.interrupted_sample_at)
+                    self.assertEqual(api.calls, primary, f"primary at {tick}")
+                    self.assertEqual(api.extended_calls, detailed, f"detailed at {tick}")
+                    self.assertEqual(outcome.fetched_at, (first if primary == 1 else second).fetched_at)
+
+        asyncio.run(run())
+
+    def test_known_battery_ups_polls_each_minute_without_accelerating_peer(self):
+        line = Device("UPS-1", "Line UPS")
+        battery = Device("UPS-2", "Battery UPS")
+        class Cloud:
+            def __init__(self):
+                self.primary = []
+                self.extended = []
+            async def async_get_snapshot(self, device):
+                self.primary.append(device.pn)
+                return snapshot(device, "Battery Mode" if device == battery else "Line Mode")
+        api = Cloud()
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {line.pn: line, battery.pn: battery}
+        clock = [100.0]
+
+        async def detail(client, device):
+            client.extended.append(device.pn)
+            return {}
+
+        async def run():
+            with (
+                patch.object(COORDINATOR.time, "monotonic", side_effect=lambda: clock[0]),
+                patch.object(COORDINATOR, "async_get_extended_values", detail),
+            ):
+                for tick in (100, 160, 220):
+                    clock[0] = tick
+                    coordinator.data = await coordinator._async_update_data()
+                self.assertEqual(api.primary, [line.pn, battery.pn, battery.pn, battery.pn])
+                self.assertEqual(api.extended, [line.pn, battery.pn, battery.pn, battery.pn])
+                self.assertTrue(coordinator.data[line.pn].available)
+
+        asyncio.run(run())
+
+
+    def test_rate_limited_extended_endpoint_does_not_invalidate_session(self):
+        device = Device("UPS-1", "Test UPS")
+        api = ScriptedCloud(device, [snapshot(device)] * 5)
+        coordinator = COORDINATOR.StarkSolarPowerCoordinator(None, None, api)
+        coordinator.devices = {device.pn: device}
+        clock = [100.0]
+
+        async def detail(client, device):
+            client.extended_calls += 1
+            raise COORDINATOR.SolarPowerRateLimitError("account cooldown")
+
+        async def run():
+            with (
+                patch.object(COORDINATOR.time, "monotonic", side_effect=lambda: clock[0]),
+                patch.object(COORDINATOR, "async_get_extended_values", detail),
+                self.assertLogs(COORDINATOR._LOGGER, level="WARNING"),
+            ):
+                for tick in (100, 160, 220, 280):
+                    clock[0] = tick
+                    coordinator.data = await coordinator._async_update_data()
+                self.assertEqual(api.session_invalidations, 0)
+                self.assertTrue(coordinator.data[device.pn].available)
+
+        asyncio.run(run())
