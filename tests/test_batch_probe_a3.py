@@ -177,12 +177,23 @@ class ResponseTests(unittest.TestCase):
 
 
 class GuardTests(unittest.TestCase):
-    def test_clean_window_requires_time_and_cycles(self):
+    def test_clean_window_requires_five_minutes_and_six_cycles(self):
         w = G.BatchProbeWindow()
-        for i in range(16):
+        for i in range(5):
             w.observe(True, i * 60)
-        self.assertEqual(w.reasons(901), [])
-        self.assertIn("not_immediately_after_normal_poll", w.reasons(930))
+        # 299 seconds is not enough even if a sixth healthy cycle completed.
+        w.observe(True, 299)
+        self.assertIn("stable_window_too_short", w.reasons(299))
+        self.assertEqual(w.reasons(300), [])
+        self.assertIn("not_immediately_after_normal_poll", w.reasons(310))
+
+    def test_five_cycles_are_not_enough_even_at_300_seconds(self):
+        w = G.BatchProbeWindow()
+        for i in range(5):
+            w.observe(True, i * 75)
+        self.assertIn("stable_window_too_short", w.reasons(300))
+        w.observe(True, 375)
+        self.assertEqual(w.reasons(375), [])
 
     def test_failure_breaks_window(self):
         w = G.BatchProbeWindow()
@@ -259,7 +270,7 @@ def coordinator():
     api._secret = MOCK_SECRET
     t = time.monotonic()
     api._token_valid_until = t + 120
-    api._probe_last_fault_at = api._probe_last_login_at = t - 1000
+    api._probe_last_fault_at = api._probe_last_protected_fault_at = api._probe_last_login_at = t - 1000
     devices = {d.pn: A.StarkDeviceInfo(d.pn,d.label,d.sn,d.devcode,d.devaddr,d.offset) for d in DS}
     c = SimpleNamespace(
         api=api, devices=devices,
@@ -271,7 +282,7 @@ def coordinator():
                                   "timestamp":NOW.astimezone(timezone(timedelta(seconds=d.offset))).strftime("%Y-%m-%d %H:%M:%S")} for d in DS},
         extended_fetched_at={pn:NOW for pn in devices},
         _batch_probe_gate=asyncio.Lock(), _batch_probe_active=False,
-        _batch_probe_window=G.BatchProbeWindow(t-901,t,16),
+        _batch_probe_window=G.BatchProbeWindow(t-301,t,6),
     )
     return c
 
@@ -326,10 +337,47 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("authorization_absent_or_near_expiry", r["reasons"])
         self.assertFalse(self.sessions)
 
-    async def test_recent_cloud_fault_zero_calls(self):
-        self.c.api._probe_last_fault_at = time.monotonic()
+    async def test_recent_ordinary_cloud_fault_zero_calls(self):
+        self.c.api._probe_last_fault_at = time.monotonic() - 299
+        r = await P.async_probe(self.c, self.latch, True, self.factory())
+        self.assertIn("recent_ordinary_cloud_error", r["reasons"])
+        self.assertFalse(self.sessions)
+
+    async def test_ordinary_timeout_older_than_five_minutes_allows_check_only(self):
+        self.c.api._probe_last_fault_at = time.monotonic() - 301
+        r = await P.async_probe(self.c, self.latch, False, self.factory())
+        self.assertEqual(r["verdict"], "ready_check_only")
+        self.assertEqual(r["attempts"], 0)
+        self.assertFalse(self.sessions)
+        self.assertFalse(self.latch.used)
+
+    async def test_protected_error_still_requires_fifteen_minutes(self):
+        self.c.api._probe_last_protected_fault_at = time.monotonic() - 899
         r = await P.async_probe(self.c, self.latch, True, self.factory())
         self.assertIn("recent_cloud_error_or_login", r["reasons"])
+        self.assertFalse(self.sessions)
+
+    async def test_recent_login_still_requires_fifteen_minutes(self):
+        self.c.api._probe_last_login_at = time.monotonic() - 899
+        r = await P.async_probe(self.c, self.latch, True, self.factory())
+        self.assertIn("recent_cloud_error_or_login", r["reasons"])
+        self.assertFalse(self.sessions)
+
+    async def test_retry_after_longer_than_fifteen_minutes_still_blocks(self):
+        self.c.api._probe_retry_not_before = time.monotonic() + 1
+        r = await P.async_probe(self.c, self.latch, True, self.factory())
+        self.assertIn("retry_after_active", r["reasons"])
+        self.assertFalse(self.sessions)
+
+    async def test_protected_cooldown_and_retry_after_elapsed_allows_check_only(self):
+        t = time.monotonic()
+        self.c.api._probe_last_fault_at = t - 301
+        self.c.api._probe_last_login_at = t - 901
+        self.c.api._probe_last_protected_fault_at = t - 901
+        self.c.api._probe_retry_not_before = t - 1
+        r = await P.async_probe(self.c, self.latch, False, self.factory())
+        self.assertEqual(r["verdict"], "ready_check_only")
+        self.assertEqual(r["attempts"], 0)
         self.assertFalse(self.sessions)
 
     async def test_old_detail_timestamp_despite_recent_fetch_blocks(self):

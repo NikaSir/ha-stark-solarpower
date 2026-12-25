@@ -6,6 +6,7 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import logging
 import time
@@ -160,6 +161,22 @@ def _looks_like_auth_error(code: Any, description: str) -> bool:
     )
 
 
+def _retry_after_delay(value: Any) -> float | None:
+    """Parse standard Retry-After seconds or HTTP-date for diagnostic gating."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    try:
+        if value.isascii() and value.isdigit():
+            return float(value)
+        at = parsedate_to_datetime(value)
+        if at.tzinfo is None:
+            return None
+        return max(0.0, (at - datetime.now(UTC)).total_seconds())
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+
+
 class StarkSolarPowerApi:
     """Read-only API client using the exact Stark SolarPower app profile."""
 
@@ -184,7 +201,19 @@ class StarkSolarPowerApi:
         self._login_lock = asyncio.Lock()
         # Diagnostic admission only; never consulted by normal polling.
         self._probe_last_fault_at = time.monotonic()
-        self._probe_last_login_at = time.monotonic()
+        self._probe_last_protected_fault_at = self._probe_last_fault_at
+        self._probe_last_login_at = self._probe_last_fault_at
+        self._probe_retry_not_before = 0.0
+
+    def _probe_note_fault(self, *, protected: bool = True, retry_after: Any = None) -> None:
+        """Track admission only; never change auth, ordinary polling or retries."""
+        now = time.monotonic()
+        self._probe_last_fault_at = now
+        if protected:
+            self._probe_last_protected_fault_at = now
+        delay = _retry_after_delay(retry_after)
+        if delay is not None:
+            self._probe_retry_not_before = max(self._probe_retry_not_before, now + delay)
 
     @staticmethod
     def _salt() -> str:
@@ -224,7 +253,14 @@ class StarkSolarPowerApi:
                     response.raise_for_status()
                     payload = await response.json(content_type=None)
         except (TimeoutError, ClientError, ValueError) as err:
-            self._probe_last_fault_at = time.monotonic()
+            # Only a plain request timeout can use the shorter ordinary window.
+            # Explicit HTTP errors, malformed replies, and other transport
+            # errors retain the previous conservative protection.
+            headers = getattr(err, "headers", None) if isinstance(err, ClientResponseError) else None
+            self._probe_note_fault(
+                protected=not isinstance(err, TimeoutError) or isinstance(err, ClientResponseError),
+                retry_after=headers.get("Retry-After") if headers is not None else None,
+            )
             if isinstance(err, TimeoutError):
                 detail = "request timed out after 15 seconds"
             elif isinstance(err, ClientResponseError):
@@ -238,12 +274,12 @@ class StarkSolarPowerApi:
             ) from err
 
         if not isinstance(payload, dict):
-            self._probe_last_fault_at = time.monotonic()
+            self._probe_note_fault()
             raise SolarPowerConnectionError(
                 "SolarPower returned a non-object response"
             )
         if payload.get("err", -1) != 0:
-            self._probe_last_fault_at = time.monotonic()
+            self._probe_note_fault()
         return payload
 
     async def _get_json(self, query: str) -> dict[str, Any]:
@@ -317,7 +353,7 @@ class StarkSolarPowerApi:
 
     def invalidate_session(self) -> None:
         """Expire in-memory credentials without changing the HTTPS transport."""
-        self._probe_last_fault_at = time.monotonic()
+        self._probe_note_fault()
         self._token = None
         self._secret = None
         self._token_valid_until = 0.0

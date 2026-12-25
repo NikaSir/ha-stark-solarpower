@@ -6,6 +6,7 @@ on:
       - main
       - "release/**"
       - diagnostic/stark-batch-a3-d001
+      - diagnostic/stark-batch-a3-d002
   pull_request:
   workflow_dispatch:
 
@@ -31,7 +32,7 @@ jobs:
 
   a3-target-ha:
     name: A3 offline / HA 2026.12.3
-    if: github.ref == 'refs/heads/diagnostic/stark-batch-a3-d001'
+    if: github.ref == 'refs/heads/diagnostic/stark-batch-a3-d001' || github.ref == 'refs/heads/diagnostic/stark-batch-a3-d002'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -49,7 +50,7 @@ jobs:
             -ec 'python --version; python -c "import aiohttp; print(aiohttp.__version__)"; python tests/ha_batch_probe_smoke.py; for test in tests/test_batch_probe_a3.py tests/test_cloud_polling_backoff.py tests/test_startup_lifecycle_contract.py tests/test_transport_error_details.py; do python "$test"; done'
   a3-full-regression:
     name: A3 full repository regression / HA 2026.12.3
-    if: github.ref == 'refs/heads/diagnostic/stark-batch-a3-d001'
+    if: github.ref == 'refs/heads/diagnostic/stark-batch-a3-d001' || github.ref == 'refs/heads/diagnostic/stark-batch-a3-d002'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

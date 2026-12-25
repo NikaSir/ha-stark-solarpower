@@ -19,7 +19,7 @@ from yarl import URL
 
 from .api import _encoded, _sha1
 from .batch_probe_guard import (
-    STABLE_SECONDS, TOKEN_MARGIN_SECONDS, fresh, healthy_cycle,
+    PROTECTED_COOLDOWN_SECONDS, STABLE_SECONDS, TOKEN_MARGIN_SECONDS, fresh, healthy_cycle,
 )
 from .const import API_URLS
 
@@ -401,8 +401,12 @@ def eligibility(coordinator, latch: ProbeLatch, now: float | None = None) -> lis
         or now + TOKEN_MARGIN_SECONDS > api._token_valid_until
     ):
         reasons.append("authorization_absent_or_near_expiry")
-    if now - max(api._probe_last_fault_at, api._probe_last_login_at) < STABLE_SECONDS:
+    if now - api._probe_last_fault_at < STABLE_SECONDS:
+        reasons.append("recent_ordinary_cloud_error")
+    if now - max(api._probe_last_protected_fault_at, api._probe_last_login_at) < PROTECTED_COOLDOWN_SECONDS:
         reasons.append("recent_cloud_error_or_login")
+    if now < api._probe_retry_not_before:
+        reasons.append("retry_after_active")
     try:
         devices = selected_devices(coordinator)
     except (AttributeError, TypeError, ValueError):

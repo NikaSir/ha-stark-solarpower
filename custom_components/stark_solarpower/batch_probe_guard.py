@@ -4,9 +4,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-STABLE_SECONDS = 900
+STABLE_SECONDS = 300
+PROTECTED_COOLDOWN_SECONDS = 900
 MAX_CYCLE_GAP = 100
-MIN_CYCLES = 10
+MIN_CYCLES = 6
 FRESH_START_SECONDS = 10
 TOKEN_MARGIN_SECONDS = 60
 MAX_SAMPLE_AGE = 360
