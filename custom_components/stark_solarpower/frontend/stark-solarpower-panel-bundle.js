@@ -352,6 +352,9 @@ const ENTITY_KEYS = [
   "output_voltage",
   "output_load",
   "cloud_connected",
+  "local_connected",
+  "local_observation",
+  "transport_source",
   "data_stale",
   "on_battery",
   "data_timestamp",
@@ -376,6 +379,9 @@ const DIAGNOSTIC_GROUPS = [
     title: "Качество данных",
     items: [
       ["cloud_connected", "Облачная телеметрия"],
+      ["local_connected", "Локальная связь NUT"],
+      ["local_observation", "Последний опрос NUT"],
+      ["transport_source", "Источник данных"],
       ["data_stale", "Данные устарели"],
       ["data_age", "Возраст данных"],
       ["data_timestamp", "Время данных ИБП"],
@@ -561,13 +567,37 @@ class StarkSolarPowerPanel extends HTMLElement {
     return this._available(stateObj) ? stateObj.state === "on" : null;
   }
 
+  _transportInfo(device) {
+    const attrs = this._state(device, "data_stale")?.attributes;
+    return attrs && ["local", "hybrid"].includes(attrs.connection_mode) ? attrs : null;
+  }
+
+  _localMetricAllowed(device, key) {
+    const info = this._transportInfo(device);
+    if (!info || info.source === "cloud") return true;
+    return info.source === "local" && [
+      "input_voltage", "input_frequency", "output_voltage", "output_frequency",
+      "output_load", "battery_voltage", "mode", "on_battery"
+    ].includes(key);
+  }
+
   _freshnessFlag(device) {
+    const info = this._transportInfo(device);
+    if (info?.source === "none") return true;
+    if (info?.source === "local") {
+      const observed = Date.parse(info.local_observed_at);
+      const limit = Number(info.local_observation_limit_seconds);
+      if (info.local_connected !== true || !Number.isFinite(observed) ||
+          observed > Date.now() || !Number.isFinite(limit) || limit <= 0) return null;
+      return Date.now() - observed > limit * 1000 ? true : this._isOn(device, "data_stale");
+    }
     const timestamp = Date.parse(this._state(device, "data_timestamp")?.state);
     if (!Number.isFinite(timestamp) || timestamp > Date.now()) return null;
     return this._isOn(device, "data_stale");
   }
 
   _numeric(device, key) {
+    if (!this._localMetricAllowed(device, key)) return null;
     const stateObj = this._state(device, key);
     if (!this._available(stateObj)) return null;
     const value = Number(stateObj.state);
@@ -575,6 +605,7 @@ class StarkSolarPowerPanel extends HTMLElement {
   }
 
   _mode(device) {
+    if (!this._localMetricAllowed(device, "mode")) return null;
     const stateObj = this._state(device, "mode");
     return this._available(stateObj) ? stateObj.state : null;
   }
@@ -622,6 +653,14 @@ class StarkSolarPowerPanel extends HTMLElement {
   }
 
   _format(device, key, fallback = "—") {
+    const info = this._transportInfo(device);
+    if (info) {
+      if (key === "transport_source") return ({local:"NUT", cloud:"Облако", none:"Нет данных"})[info.source] || fallback;
+      if (key === "local_connected") return info.local_connected === true ? "Подключено" : "Нет связи";
+      if (key === "cloud_connected" && info.cloud_connected == null) return "Не опрашивается";
+      if (!["cloud_connected", "data_stale", "local_observation", "last_successful_update"].includes(key)
+          && !key.endsWith("_events") && !this._localMetricAllowed(device, key)) return fallback;
+    }
     const stateObj = this._state(device, key);
     if (!stateObj) return fallback;
     if (stateObj.state === "unavailable") return "Недоступно";
@@ -1141,6 +1180,11 @@ if (Panel && !Panel.prototype.__starkUiV020) {
   };
 
   Panel.prototype._format = function (device, key, fallback = "—") {
+    const info = this._transportInfo(device);
+    if (info && key === "local_observation") return info.local_observed_at ? this._formatDateTime(info.local_observed_at) : fallback;
+    if (info?.source !== "cloud" && info && key === "data_timestamp") return fallback;
+    if (info?.source === "local" && key === "last_successful_update") return this._formatDateTime(info.local_observed_at);
+    if (info?.source === "none" && key === "last_successful_update") return fallback;
     const stateObj = this._state(device, key);
     if (
       stateObj &&
@@ -3855,7 +3899,7 @@ if (Panel && !Panel.prototype.__starkUiV051) {
     const freshness = this._freshnessV050(device);
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._isOn(device, "data_stale");
-    const trusted = cloud === true && stale === false;
+    const trusted = this._connectionStatusV066(device).channel.tone === "good" && stale === false;
     const mode = this._mode(device);
     const onBattery = mode === "battery_mode" || this._isOn(device, "on_battery") === true;
     const reserve = this._reserveV050(device, trusted);
@@ -3925,7 +3969,7 @@ if (Panel && !Panel.prototype.__starkUiV051) {
     if (!device) return this._empty("UPS не найдены");
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._isOn(device, "data_stale");
-    const trusted = cloud === true && stale === false;
+    const trusted = this._connectionStatusV066(device).channel.tone === "good" && stale === false;
     const onBattery = this._mode(device) === "battery_mode" || this._isOn(device, "on_battery") === true;
     return `<section class="single-view-v051">
       <article class="detail-card-v051 card-v051">
@@ -6720,8 +6764,19 @@ if (Panel && !Panel.prototype.__starkUiV066) {
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._freshnessFlag(device);
 
+    const info = this._transportInfo(device);
+    if (info?.source === "local") return {
+      channel: {label: info.local_connected === true ? "Локально · NUT" : "Нет связи NUT", tone: info.local_connected === true ? "good" : "bad", kind:"local"},
+      freshness: stale === false ? {label:"Опрос NUT принят", tone:"current"} :
+        stale === true ? {label:"Опрос NUT устарел", tone:"warn"} : {label:"Нет данных", tone:"unknown"}
+    };
+    if (info?.source === "none") return {
+      channel: {label:"Нет актуального источника", tone:"bad", kind:info.connection_mode === "local" ? "local" : "cloud"},
+      freshness: {label:"Нет данных", tone:"unknown"}
+    };
+
     const channel = cloud === true
-      ? { label:"Облако", tone:"good" }
+      ? (info ? { label:"Облако (резерв)", tone:"good" } : { label:"Облако", tone:"good" })
       : cloud === false
         ? { label:"Нет связи", tone:"bad" }
         : { label:"Нет данных", tone:"unknown" };
@@ -8619,13 +8674,14 @@ if (Panel && !Panel.prototype.__starkUiV096) {
   const previousDisconnected = Panel.prototype.disconnectedCallback;
 
   Panel.prototype._status = function (device) {
-    const cloud = this._isOn(device, "cloud_connected");
+    const info = this._transportInfo(device);
+    const cloud = info?.source === "local" ? info.local_connected : info?.source === "none" ? false : this._isOn(device, "cloud_connected");
     const stale = this._freshnessFlag(device);
     const onBattery = this._isOn(device, "on_battery");
     const mode = this._mode(device);
 
     if (cloud === false) {
-      return { label:"Облако недоступно", tone:"bad", icon:"mdi:cloud-off-outline" };
+      return { label:info ? "Нет актуального источника" : "Облако недоступно", tone:"bad", icon:"mdi:cloud-off-outline" };
     }
     if (cloud === null) {
       return { label:"Источник неизвестен", tone:"unknown", icon:"mdi:cloud-question-outline" };
@@ -8643,7 +8699,7 @@ if (Panel && !Panel.prototype.__starkUiV096) {
       return { label:"От батареи", tone:"warn", icon:"mdi:battery-arrow-down-outline" };
     }
     if (mode === "line_mode") {
-      const required = ["input_voltage", "output_voltage", "battery_capacity", "output_load"];
+      const required = info?.source === "local" ? ["input_voltage", "output_voltage", "battery_voltage", "output_load"] : ["input_voltage", "output_voltage", "battery_capacity", "output_load"];
       if (required.every((key) => this._available(this._state(device, key)))) {
         return { label:"Нормально", tone:"good", icon:"mdi:check-circle-outline" };
       }
@@ -9192,7 +9248,7 @@ if (Panel && !Panel.prototype.__starkUiV098) {
 // BEGIN custom_components/stark_solarpower/frontend/stark-solarpower-panel-v099.js
 (() => {
 const Panel = customElements.get("stark-solarpower-panel");
-const UI_VERSION = "0.9.11-beta008";
+const UI_VERSION = "0.9.11-beta009";
 
 if (Panel) {
   Panel.prototype._headerVersionLabelV090 = function () {
@@ -9287,7 +9343,8 @@ function status(text, indicator) {
 function overviewCard(panel, device) {
   const { channel, freshness: measuredFreshness } = panel._connectionStatusV066(device);
   const channelCurrent = channel.tone === "good" && measuredFreshness.tone === "current";
-  const timestampState = panel._state(device, "data_timestamp");
+  const info = panel._transportInfo(device);
+  const timestampState = !info || info.source === "cloud" ? panel._state(device, "data_timestamp") : null;
   const sampleTime = Date.parse(timestampState?.state);
   const validTime = Number.isFinite(sampleTime) && sampleTime <= Date.now();
   const waiting = channelCurrent && timestampState?.attributes?.awaiting_new_sample === true;
@@ -9301,7 +9358,7 @@ function overviewCard(panel, device) {
     const state = panel._state(device, key)?.state;
     return current && String(state ?? "").trim() ? panel._numeric(device, key) : null;
   };
-  const last = !current && validTime
+  const last = !info && !current && validTime
     ? timestampState.attributes?.last_snapshot_readings : null;
   const lastReading = (key) => Number.isFinite(last?.[key]) ? last[key] : null;
   const retained = ["input_voltage", "output_voltage", "output_load", "battery_voltage", "battery_capacity"]
@@ -9317,7 +9374,7 @@ function overviewCard(panel, device) {
   const filled = Math.max(0, Math.min(10, Math.round((load ?? 0) / 10)));
   const segments = `<span class="ups-load-bar" aria-hidden="true">${Array.from({ length: 10 },
     (_, index) => `<i class="${index < filled ? "filled" : ""}"></i>`).join("")}</span>`;
-  const channelIndicator = CHANNEL_INDICATORS[channel.tone];
+  const channelIndicator = channel.kind === "local" ? {icon:"mdi:usb-port", tone: CHANNEL_INDICATORS[channel.tone].tone} : CHANNEL_INDICATORS[channel.tone];
   const freshnessIndicator = FRESHNESS_INDICATORS[freshness.tone];
   const autonomy = runtime(reading("battery_remain_time"));
   const entity = (key) => entityAttr(panel, device, key);
@@ -9354,8 +9411,8 @@ function overviewCard(panel, device) {
         ${status(freshness.label, freshnessIndicator)}
       </div>
       <dl>
-        <div${entity("data_timestamp")}><dt>Снимок</dt><dd>${esc(timestamp(panel, device, "data_timestamp"))}</dd></div>
-        <div${entity("last_successful_update")}><dt>Обмен</dt><dd>${esc(timestamp(panel, device, "last_successful_update"))}</dd></div>
+        <div${entity("data_timestamp")}><dt>Снимок</dt><dd>${esc(info && info.source !== "cloud" ? "—" : timestamp(panel, device, "data_timestamp"))}</dd></div>
+        <div${entity("last_successful_update")}><dt>Обмен</dt><dd>${esc(info?.source === "local" ? panel._formatDateTime(info.local_observed_at) : info?.source === "none" ? "—" : timestamp(panel, device, "last_successful_update"))}</dd></div>
       </dl>
     </details>
   </article>`;

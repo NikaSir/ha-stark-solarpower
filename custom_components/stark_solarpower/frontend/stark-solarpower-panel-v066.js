@@ -21,8 +21,19 @@ if (Panel && !Panel.prototype.__starkUiV066) {
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._freshnessFlag(device);
 
+    const info = this._transportInfo(device);
+    if (info?.source === "local") return {
+      channel: {label: info.local_connected === true ? "Локально · NUT" : "Нет связи NUT", tone: info.local_connected === true ? "good" : "bad", kind:"local"},
+      freshness: stale === false ? {label:"Опрос NUT принят", tone:"current"} :
+        stale === true ? {label:"Опрос NUT устарел", tone:"warn"} : {label:"Нет данных", tone:"unknown"}
+    };
+    if (info?.source === "none") return {
+      channel: {label:"Нет актуального источника", tone:"bad", kind:info.connection_mode === "local" ? "local" : "cloud"},
+      freshness: {label:"Нет данных", tone:"unknown"}
+    };
+
     const channel = cloud === true
-      ? { label:"Облако", tone:"good" }
+      ? (info ? { label:"Облако (резерв)", tone:"good" } : { label:"Облако", tone:"good" })
       : cloud === false
         ? { label:"Нет связи", tone:"bad" }
         : { label:"Нет данных", tone:"unknown" };

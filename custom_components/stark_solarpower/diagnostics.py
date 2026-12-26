@@ -27,7 +27,8 @@ async def async_get_config_entry_diagnostics(
             ),
             "stale_after_seconds": int(STALE_AFTER.total_seconds()),
             "read_only": True,
-            "api_transport": coordinator.api.transport_scheme,
+            "transport_mode": getattr(getattr(coordinator, "settings", None), "mode", "cloud"),
+            "api_transport": getattr(coordinator.api, "transport_scheme", "nut"),
         },
         "devices": {
             pn: {
@@ -44,7 +45,16 @@ async def async_get_config_entry_diagnostics(
                 ),
                 "data_age_seconds": data_age_seconds(snapshot),
                 "data_stale": is_data_stale(snapshot),
-                "fetched_at": snapshot.fetched_at.isoformat(),
+                "fetched_at": snapshot.fetched_at.isoformat() if snapshot.source != "none" else None,
+                "source": snapshot.source,
+                "local_connected": snapshot.local_connected,
+                "cloud_connected": snapshot.cloud_connected,
+                "local_observed_at": snapshot.local_observed_at.isoformat() if snapshot.local_observed_at else None,
+                "local_identity_method": snapshot.local_identity_method,
+                "local_status": snapshot.local_status,
+                "local_diagnostics": snapshot.local_diagnostics,
+                "local_error": snapshot.local_error,
+                "cloud_error": snapshot.cloud_error,
                 "available": snapshot.available,
                 "error": snapshot.error,
                 "values": {

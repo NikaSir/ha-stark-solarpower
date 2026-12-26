@@ -232,3 +232,36 @@ for (const [view, heading] of [["ups", "Рабочие параметры"], ["e
 }
 panel._view = "diagnostics";
 assert.doesNotMatch(panel._renderViewMarkupV080(), /Рабочие параметры|СОБЫТИЯ/);
+
+// D002: local source never borrows cloud-only values or invents a measurement clock.
+states["net.data_stale"].state = "off";
+states["net.data_stale"].attributes = {
+  source:"local", connection_mode:"hybrid", local_connected:true, cloud_connected:null,
+  local_observed_at:new Date().toISOString(), local_observation_limit_seconds:30,
+};
+states["net.cloud_connected"].state = "unavailable";
+states["net.mode"].state = "line_mode";
+states["net.output_voltage"].state = "229.6";
+states["net.battery_capacity"].state = "100";
+states["net.battery_remain_time"].state = "135";
+let local = cards(panel._renderOverviewV051())[0];
+assert.match(local, /Локально · NUT/);
+assert.match(local, /Опрос NUT принят/);
+assert.match(local, /0 %/);
+assert.match(local, /229,6 В/);
+assert.match(local, /Снимок<\/dt><dd>—/);
+assert.doesNotMatch(local, /100 %|2 ч 15 мин/);
+states["net.data_stale"].attributes.local_observed_at = new Date(Date.now()-31000).toISOString();
+local = cards(panel._renderOverviewV051())[0];
+assert.match(local, /Опрос NUT устарел/);
+assert.doesNotMatch(local, /229,6 В|От сети/);
+states["net.data_stale"].attributes.source = "none";
+states["net.data_stale"].attributes.local_connected = false;
+local = cards(panel._renderOverviewV051())[0];
+assert.match(local, /Нет актуального источника/);
+assert.doesNotMatch(local, /229,6 В|От сети|Последние показания/);
+states["net.data_stale"].attributes.source = "cloud";
+states["net.cloud_connected"].state = "on";
+local = cards(panel._renderOverviewV051())[0];
+assert.match(local, /Облако \(резерв\)/);
+assert.match(local, /100 %/);

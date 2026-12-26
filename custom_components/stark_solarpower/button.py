@@ -31,7 +31,7 @@ async def async_setup_entry(
 
 
 class StarkSolarPowerRefreshButton(StarkSolarPowerEntity, ButtonEntity):
-    """Request an immediate cloud refresh for the account."""
+    """Request an immediate telemetry refresh for the account."""
 
     entity_description = REFRESH_BUTTON
 

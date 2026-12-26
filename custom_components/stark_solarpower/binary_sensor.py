@@ -18,7 +18,8 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_BATTERY
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import is_data_stale, is_live_sample
+from .helpers import cloud_connection, local_connection, is_data_stale, is_live_sample
+from .const import LOCAL_STALE_AFTER
 from .mode import mode_is
 
 
@@ -43,7 +44,7 @@ BINARY_SENSORS: tuple[StarkSolarPowerBinarySensorDescription, ...] = (
         key="cloud_connected",
         translation_key="cloud_connected",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        value_fn=lambda snapshot: snapshot.available,
+        value_fn=cloud_connection,
     ),
     StarkSolarPowerBinarySensorDescription(
         key="data_stale",
@@ -54,6 +55,14 @@ BINARY_SENSORS: tuple[StarkSolarPowerBinarySensorDescription, ...] = (
 )
 
 
+LOCAL_CONNECTED = StarkSolarPowerBinarySensorDescription(
+    key="local_connected",
+    translation_key="local_connected",
+    device_class=BinarySensorDeviceClass.CONNECTIVITY,
+    value_fn=local_connection,
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -61,10 +70,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up Stark SolarPower binary sensors."""
     coordinator: StarkSolarPowerCoordinator = entry.runtime_data
+    descriptions = BINARY_SENSORS
+    if getattr(getattr(coordinator, "settings", None), "mode", "cloud") != "cloud":
+        descriptions += (LOCAL_CONNECTED,)
     async_add_entities(
         StarkSolarPowerBinarySensor(coordinator, device, description)
         for device in coordinator.devices.values()
-        for description in BINARY_SENSORS
+        for description in descriptions
     )
 
 
@@ -94,7 +106,28 @@ class StarkSolarPowerBinarySensor(StarkSolarPowerEntity, BinarySensorEntity):
                 is_live_sample(snapshot)
                 and self.entity_description.value_fn(snapshot) is not None
             )
-        return True
+        return self.entity_description.value_fn(snapshot) is not None
+
+    @property
+    def extra_state_attributes(self) -> dict | None:
+        """Source metadata for the panel without fabricating a vendor clock."""
+        snapshot = self.snapshot
+        if (
+            self.entity_description.key != "data_stale" or snapshot is None
+            or getattr(snapshot, "connection_mode", "cloud") == "cloud"
+        ):
+            return None
+        observation = snapshot.local_observed_at
+        return {
+            "source": snapshot.source,
+            "connection_mode": snapshot.connection_mode,
+            "local_connected": snapshot.local_connected,
+            "cloud_connected": cloud_connection(snapshot),
+            "local_observed_at": observation.isoformat() if observation else None,
+            "local_observation_limit_seconds": int(LOCAL_STALE_AFTER.total_seconds()),
+            "local_error": snapshot.local_error,
+            "cloud_error": snapshot.cloud_error,
+        }
 
     @property
     def is_on(self) -> bool | None:

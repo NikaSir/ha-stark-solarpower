@@ -1,6 +1,8 @@
 # Stark SolarPower for Home Assistant
 
 > Current published GitHub prerelease: [**1.9.11-beta013**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013) / UI **0.9.11-beta008**. It retains the last measured readings in gray during interruption. Candidate **1.9.11-beta014** (same UI version) strengthens operational entity and event validity; publication and device acceptance are separate steps.
+> Experimental branch D002: 1.9.11-beta016 / UI 0.9.11-beta009, opt-in read-only NUT; see [test and rollback gates](docs/LOCAL_NUT_BACKEND.md). Not a published release.
+
 
 ![Stark SolarPower integration icon](custom_components/stark_solarpower/brand/icon.png)
 

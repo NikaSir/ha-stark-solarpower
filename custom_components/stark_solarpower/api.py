@@ -74,6 +74,17 @@ class StarkDeviceSnapshot:
     available: bool = True
     error: str | None = None
     interrupted_sample_at: datetime | None = None
+    # Keep the vendor clock separate from local server observation time.
+    source: str = "cloud"
+    connection_mode: str = "cloud"
+    cloud_connected: bool | None = None
+    local_connected: bool | None = None
+    local_observed_at: datetime | None = None
+    local_error: str | None = None
+    local_diagnostics: dict[str, float] | None = None
+    local_status: str | None = None
+    local_identity_method: str | None = None
+    cloud_error: str | None = None
 
 
 def _sha1(value: str) -> str:

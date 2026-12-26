@@ -16,6 +16,8 @@ APP_VERSION = "1.4.0"
 COMPANY_KEY = "bnrl_frRFjEz8Mkn"
 
 UPDATE_INTERVAL = timedelta(seconds=60)
+LOCAL_UPDATE_INTERVAL = timedelta(seconds=10)
+LOCAL_STALE_AFTER = timedelta(seconds=30)
 STALE_AFTER = timedelta(minutes=6)
 EXTENDED_UPDATE_INTERVAL = timedelta(minutes=5)
 MANUAL_REFRESH_COOLDOWN_SECONDS = 10

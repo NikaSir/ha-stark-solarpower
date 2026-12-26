@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from math import isfinite
 
 from .api import StarkDeviceSnapshot
-from .const import STALE_AFTER
+from .const import LOCAL_STALE_AFTER, STALE_AFTER
 
 
 def data_age(
@@ -16,7 +16,8 @@ def data_age(
 ) -> timedelta | None:
     """Return age only when the vendor timestamp is present and not in the future."""
     if (
-        snapshot.cloud_timestamp is None
+        getattr(snapshot, "source", "cloud") != "cloud"
+        or snapshot.cloud_timestamp is None
         or snapshot.cloud_timestamp > snapshot.fetched_at
     ):
         return None
@@ -44,6 +45,17 @@ def is_data_stale(
     now: datetime | None = None,
 ) -> bool:
     """Return whether the vendor timestamp is invalid or too old."""
+    source = getattr(snapshot, "source", "cloud")
+    if source == "local":
+        observed = getattr(snapshot, "local_observed_at", None)
+        current = now or datetime.now(UTC)
+        return (
+            observed is None or observed > current
+            or current - observed > LOCAL_STALE_AFTER
+            or not snapshot.available
+        )
+    if source != "cloud":
+        return True
     age = data_age(snapshot, now=now)
     return age is None or age > STALE_AFTER
 
@@ -79,3 +91,19 @@ def last_snapshot_readings(snapshot: StarkDeviceSnapshot) -> dict[str, int | flo
         if isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value):
             readings[key] = value
     return readings
+
+def cloud_connection(snapshot: StarkDeviceSnapshot) -> bool | None:
+    """Cloud telemetry is unknown when it is intentionally not being monitored."""
+    if getattr(snapshot, "connection_mode", "cloud") == "cloud":
+        return snapshot.available
+    return getattr(snapshot, "cloud_connected", None)
+
+
+def local_connection(snapshot: StarkDeviceSnapshot) -> bool | None:
+    """Identity-checked local telemetry, not a claim about physical power."""
+    return getattr(snapshot, "local_connected", None)
+
+
+def last_successful_exchange(snapshot: StarkDeviceSnapshot) -> datetime | None:
+    """Known latest selected-source exchange; never an invented startup time."""
+    return snapshot.fetched_at if getattr(snapshot, "source", "cloud") != "none" else None

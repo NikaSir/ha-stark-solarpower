@@ -29,7 +29,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_OPTIONS
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import data_age_seconds, is_live_sample, last_snapshot_readings
+from .helpers import data_age_seconds, is_live_sample, last_snapshot_readings, last_successful_exchange
 from .mode import normalize_mode as _normalize_mode
 
 
@@ -270,7 +270,7 @@ SENSORS: tuple[StarkSolarPowerSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
-        value_fn=lambda snapshot: snapshot.fetched_at,
+        value_fn=last_successful_exchange,
         requires_live_data=False,
     ),
     StarkSolarPowerSensorDescription(
@@ -284,6 +284,23 @@ SENSORS: tuple[StarkSolarPowerSensorDescription, ...] = (
 )
 
 
+LOCAL_SENSORS = (
+    StarkSolarPowerSensorDescription(
+        key="local_observation", translation_key="local_observation",
+        entity_registry_enabled_default=False,
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda snapshot: getattr(snapshot, "local_observed_at", None),
+        requires_live_data=False,
+    ),
+    StarkSolarPowerSensorDescription(
+        key="transport_source", translation_key="transport_source",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda snapshot: getattr(snapshot, "source", "cloud"),
+        requires_live_data=False,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -291,10 +308,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up Stark SolarPower sensors."""
     coordinator: StarkSolarPowerCoordinator = entry.runtime_data
+    descriptions = SENSORS
+    if getattr(getattr(coordinator, "settings", None), "mode", "cloud") != "cloud":
+        descriptions += LOCAL_SENSORS
     async_add_entities(
         StarkSolarPowerSensor(coordinator, device, description)
         for device in coordinator.devices.values()
-        for description in SENSORS
+        for description in descriptions
     )
 
 

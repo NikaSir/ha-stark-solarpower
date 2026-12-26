@@ -41,16 +41,21 @@ class StarkSolarPowerEntity(CoordinatorEntity[StarkSolarPowerCoordinator]):
             firmware = snapshot.values.get("sy_firmware_version")
             rated_power = snapshot.values.get("gd_output_rated")
 
-        model = "Country Online"
+        local_mode = snapshot is not None and getattr(snapshot, "connection_mode", "cloud") != "cloud"
+        metadata = {}
         if isinstance(rated_power, (int, float)):
-            model = f"Country Online {rated_power:g} VA"
-
+            metadata["model"] = f"Country Online {rated_power:g} VA"
+        elif not local_mode:
+            metadata["model"] = "Country Online"
+        if firmware is not None:
+            metadata["sw_version"] = str(firmware)
+        # Omit unconfirmed model/firmware, rather than overwriting the existing
+        # device registry metadata during a local-only startup.
         return DeviceInfo(
             identifiers={(DOMAIN, self.device.pn)},
             name=self.device.name,
             manufacturer=MANUFACTURER,
-            model=model,
-            sw_version=str(firmware) if firmware is not None else None,
+            **metadata,
         )
 
     @property

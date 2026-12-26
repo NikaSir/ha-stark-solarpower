@@ -42,41 +42,112 @@
           "unknown": "Unknown"
         }
       },
-      "input_voltage": {"name": "Input voltage"},
-      "input_frequency": {"name": "Input frequency"},
-      "output_voltage": {"name": "Output voltage"},
-      "output_frequency": {"name": "Output frequency"},
-      "output_current": {"name": "Output current"},
-      "output_load": {"name": "Output load"},
-      "battery_voltage": {"name": "Battery voltage"},
-      "battery_capacity": {"name": "Battery capacity"},
-      "positive_bus_voltage": {"name": "Positive BUS voltage"},
-      "negative_bus_voltage": {"name": "Negative BUS voltage"},
-      "ups_temperature": {"name": "UPS temperature"},
-      "pfc_temperature": {"name": "PFC temperature"},
-      "ambient_temperature": {"name": "Ambient temperature"},
-      "charger_temperature": {"name": "Charger temperature"},
-      "battery_remain_time": {"name": "Battery remaining time (vendor RAW)"},
-      "battery_piece_number": {"name": "Battery piece count"},
-      "battery_group_number": {"name": "Battery group parameter (vendor RAW)"},
-      "protocol_id": {"name": "UPS protocol ID"},
-      "dctodc_status": {"name": "DC-to-DC status"},
-      "pfc_status": {"name": "PFC status"},
-      "inverter_status": {"name": "Inverter status"},
-      "input_relay_status": {"name": "Input relay status"},
-      "output_relay_status": {"name": "Output relay status"},
-      "data_timestamp": {"name": "UPS data time"},
-      "data_age": {"name": "Data age"},
-      "firmware": {"name": "UPS firmware"},
-      "last_successful_update": {"name": "Last successful update"}
+      "input_voltage": {
+        "name": "Input voltage"
+      },
+      "input_frequency": {
+        "name": "Input frequency"
+      },
+      "output_voltage": {
+        "name": "Output voltage"
+      },
+      "output_frequency": {
+        "name": "Output frequency"
+      },
+      "output_current": {
+        "name": "Output current"
+      },
+      "output_load": {
+        "name": "Output load"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
+      "battery_capacity": {
+        "name": "Battery capacity"
+      },
+      "positive_bus_voltage": {
+        "name": "Positive BUS voltage"
+      },
+      "negative_bus_voltage": {
+        "name": "Negative BUS voltage"
+      },
+      "ups_temperature": {
+        "name": "UPS temperature"
+      },
+      "pfc_temperature": {
+        "name": "PFC temperature"
+      },
+      "ambient_temperature": {
+        "name": "Ambient temperature"
+      },
+      "charger_temperature": {
+        "name": "Charger temperature"
+      },
+      "battery_remain_time": {
+        "name": "Battery remaining time (vendor RAW)"
+      },
+      "battery_piece_number": {
+        "name": "Battery piece count"
+      },
+      "battery_group_number": {
+        "name": "Battery group parameter (vendor RAW)"
+      },
+      "protocol_id": {
+        "name": "UPS protocol ID"
+      },
+      "dctodc_status": {
+        "name": "DC-to-DC status"
+      },
+      "pfc_status": {
+        "name": "PFC status"
+      },
+      "inverter_status": {
+        "name": "Inverter status"
+      },
+      "input_relay_status": {
+        "name": "Input relay status"
+      },
+      "output_relay_status": {
+        "name": "Output relay status"
+      },
+      "data_timestamp": {
+        "name": "UPS data time"
+      },
+      "data_age": {
+        "name": "Data age"
+      },
+      "firmware": {
+        "name": "UPS firmware"
+      },
+      "last_successful_update": {
+        "name": "Last successful update"
+      },
+      "local_observation": {
+        "name": "Last NUT observation"
+      },
+      "transport_source": {
+        "name": "Telemetry source"
+      }
     },
     "binary_sensor": {
-      "on_battery": {"name": "On battery"},
-      "cloud_connected": {"name": "Cloud telemetry"},
-      "data_stale": {"name": "Data stale"}
+      "on_battery": {
+        "name": "On battery"
+      },
+      "cloud_connected": {
+        "name": "Cloud telemetry"
+      },
+      "data_stale": {
+        "name": "Data stale"
+      },
+      "local_connected": {
+        "name": "Local NUT connection"
+      }
     },
     "button": {
-      "refresh_now": {"name": "Refresh all UPS devices"}
+      "refresh_now": {
+        "name": "Refresh all UPS devices"
+      }
     },
     "event": {
       "battery_mode_events": {
@@ -134,6 +205,50 @@
           }
         }
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Telemetry transport",
+        "description": "Cloud remains the default. Local uses a trusted existing NUT server; hybrid uses cloud only on local failure.",
+        "data": {
+          "transport_mode": "Transport (cloud / local / hybrid)"
+        }
+      },
+      "nut_endpoint": {
+        "title": "Local NUT server",
+        "data": {
+          "nut_host": "Local host",
+          "nut_port": "Port"
+        }
+      },
+      "nut_binding": {
+        "title": "Bind UPS",
+        "description": "Verify physical identity of {device} ({pn}). Serial or port and firmware are required.",
+        "data": {
+          "alias": "NUT alias",
+          "serial": "Serial",
+          "busport": "USB bus port",
+          "firmware": "Firmware"
+        }
+      },
+      "nut_confirm": {
+        "title": "Confirm mapping",
+        "description": "Check all {count} UPS mappings. A read-only local verification will run.",
+        "data": {
+          "confirmed": "I confirmed physical mapping"
+        }
+      }
+    },
+    "error": {
+      "invalid_nut_endpoint": "Invalid local endpoint.",
+      "invalid_nut_binding": "Invalid or duplicate UPS mapping.",
+      "nut_confirmation_required": "Confirm physical mapping.",
+      "nut_verification_failed": "Local verification failed; no settings changed."
+    },
+    "abort": {
+      "transport_no_devices": "No known UPS devices to bind."
     }
   }
 }

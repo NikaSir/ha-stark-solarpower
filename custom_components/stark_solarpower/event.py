@@ -15,7 +15,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_BATTERY, MODE_FAULT
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import is_data_stale, is_live_sample
+from .helpers import cloud_connection, is_data_stale, is_live_sample
 from .mode import mode_is
 
 
@@ -41,7 +41,10 @@ def _is_fault_mode(
     pn: str,
 ) -> bool | None:
     """Return whether the UPS reports the explicit Fault Mode state."""
-    if not coordinator.last_update_success or not is_live_sample(snapshot):
+    if (
+        not coordinator.last_update_success or not is_live_sample(snapshot)
+        or getattr(snapshot, "source", "cloud") != "cloud"
+    ):
         return None
     return mode_is(snapshot.values.get("bt_model"), MODE_FAULT)
 
@@ -50,9 +53,9 @@ def _is_cloud_connected(
     snapshot: StarkDeviceSnapshot,
     coordinator: StarkSolarPowerCoordinator,
     pn: str,
-) -> bool:
-    """Return whether the latest primary telemetry request succeeded."""
-    return snapshot.available
+) -> bool | None:
+    """Return cloud telemetry state only while cloud is monitored."""
+    return cloud_connection(snapshot) if coordinator.last_update_success else None
 
 
 def _is_data_stale(
@@ -68,8 +71,10 @@ def _is_extended_available(
     snapshot: StarkDeviceSnapshot,
     coordinator: StarkSolarPowerCoordinator,
     pn: str,
-) -> bool:
+) -> bool | None:
     """Return whether the latest detailed telemetry request is valid."""
+    if getattr(snapshot, "connection_mode", "cloud") != "cloud":
+        return None
     return (
         coordinator.extended_errors.get(pn) is None
         and pn in coordinator.extended_values
@@ -166,6 +171,7 @@ class StarkSolarPowerEvent(StarkSolarPowerEntity, EventEntity):
         self._attr_event_types = list(description.event_types)
         self._last_transition_state: bool | None = None
         self._suppress_next_coordinator_edge = True
+        self._last_transition_source: str | None = None
 
     @property
     def available(self) -> bool:
@@ -186,6 +192,11 @@ class StarkSolarPowerEvent(StarkSolarPowerEntity, EventEntity):
     async def async_added_to_hass(self) -> None:
         """Seed edge detection without replaying an event at startup."""
         self._last_transition_state = self._current_transition_state()
+        snapshot = self.snapshot
+        self._last_transition_source = (
+            getattr(snapshot, "source", "cloud")
+            if snapshot is not None else None
+        )
         self._suppress_next_coordinator_edge = True
         await super().async_added_to_hass()
 
@@ -193,6 +204,10 @@ class StarkSolarPowerEvent(StarkSolarPowerEntity, EventEntity):
     def _handle_coordinator_update(self) -> None:
         """Fire one event only when the underlying state changes."""
         current = self._current_transition_state()
+        source = getattr(self.snapshot, "source", "cloud")
+        source_sensitive = self.entity_description.key in (
+            "battery_mode_events", "fault_mode_events",
+        )
 
         # Home Assistant can run one coordinator callback while entities are
         # settling after a restart or config-entry reload. Treat that first
@@ -202,16 +217,31 @@ class StarkSolarPowerEvent(StarkSolarPowerEntity, EventEntity):
             self._suppress_next_coordinator_edge = False
             if current is not None:
                 self._last_transition_state = current
+                self._last_transition_source = source
             return
 
         # No valid observation is not an edge. Keep the last confirmed state
         # so a later valid sample can establish a change, without inventing
         # a transition during the gap.
+        if source_sensitive and source in ("local", "cloud") and (
+            getattr(self, "_last_transition_source", None) not in (None, source)
+        ):
+            self._last_transition_source = source
+            self._last_transition_state = current
+            return
         if current is None:
             return
 
         previous = self._last_transition_state
+        previous_source = getattr(self, "_last_transition_source", None)
         self._last_transition_state = current
+        self._last_transition_source = source
+
+        # A first accepted sample from a different transport establishes a
+        # new baseline, not a physical edge. A loss of one source is not proof
+        # of a mode change; same-source recovery retains existing semantics.
+        if source_sensitive and previous_source is not None and source != previous_source:
+            return
 
         if previous is None or current == previous:
             return

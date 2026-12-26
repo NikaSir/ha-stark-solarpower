@@ -10,7 +10,7 @@
   "owner": "stark_solarpower",
   "expose_in_generated_ui": true,
   "preferred_view": "overview",
-  "ui_version": "0.9.11-beta008",
+  "ui_version": "0.9.11-beta009",
   "nikas_ui_standard": "2.2",
   "template": {
     "name": "NikaS Integration Panel Template",
@@ -56,7 +56,7 @@
       "type": "declared_parent_navigation",
       "semantic_element": "button",
       "minimum_touch_height_px": 44,
-      "second_line": "UI v0.9.11-beta008 / 1.9.11-beta014",
+      "second_line": "UI v0.9.11-beta009 / 1.9.11-beta016",
       "width": "min(360px,100%)",
       "height_px": 52
     },
@@ -197,6 +197,9 @@
     "details": {
       "initially_expanded": false,
       "fields": ["cloud_connected", "data_stale", "data_timestamp", "last_successful_update"],
+      "experimental_local_source": "data_stale.attributes.source",
+      "local_observation": "data_stale.attributes.local_observed_at",
+      "local_observation_is_measurement_timestamp": false,
       "timezone": "Europe/Moscow"
     },
     "battery_runtime": {

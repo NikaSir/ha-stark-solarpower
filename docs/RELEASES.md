@@ -59,3 +59,9 @@ Published tags are treated as immutable.
 7. Publish stable only after user acceptance and version-consistent checks. Preserve existing published beta/stable tags and releases. Use a new reviewed version for corrections.
 
 This repository-specific beta policy reflects the approved publication decision and takes precedence over older blanket no-Releases wording in shared documentation. Shared pinned standards are not modified here.
+
+## D002 experimental trial (2026-12-26)
+
+- Branch experiment/stark-local-nut, integration 1.9.11-beta016 / UI 0.9.11-beta009.
+- Trial artifact only after exact-commit CI. No release/tag or merge, PR #100 remains independent.
+- Field acceptance and production installation are separate approvals; see LOCAL_NUT_BACKEND.md.

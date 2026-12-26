@@ -115,7 +115,7 @@ if (Panel && !Panel.prototype.__starkUiV051) {
     const freshness = this._freshnessV050(device);
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._isOn(device, "data_stale");
-    const trusted = cloud === true && stale === false;
+    const trusted = this._connectionStatusV066(device).channel.tone === "good" && stale === false;
     const mode = this._mode(device);
     const onBattery = mode === "battery_mode" || this._isOn(device, "on_battery") === true;
     const reserve = this._reserveV050(device, trusted);
@@ -185,7 +185,7 @@ if (Panel && !Panel.prototype.__starkUiV051) {
     if (!device) return this._empty("UPS не найдены");
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._isOn(device, "data_stale");
-    const trusted = cloud === true && stale === false;
+    const trusted = this._connectionStatusV066(device).channel.tone === "good" && stale === false;
     const onBattery = this._mode(device) === "battery_mode" || this._isOn(device, "on_battery") === true;
     return `<section class="single-view-v051">
       <article class="detail-card-v051 card-v051">

@@ -14,13 +14,14 @@ if (Panel && !Panel.prototype.__starkUiV096) {
   const previousDisconnected = Panel.prototype.disconnectedCallback;
 
   Panel.prototype._status = function (device) {
-    const cloud = this._isOn(device, "cloud_connected");
+    const info = this._transportInfo(device);
+    const cloud = info?.source === "local" ? info.local_connected : info?.source === "none" ? false : this._isOn(device, "cloud_connected");
     const stale = this._freshnessFlag(device);
     const onBattery = this._isOn(device, "on_battery");
     const mode = this._mode(device);
 
     if (cloud === false) {
-      return { label:"Облако недоступно", tone:"bad", icon:"mdi:cloud-off-outline" };
+      return { label:info ? "Нет актуального источника" : "Облако недоступно", tone:"bad", icon:"mdi:cloud-off-outline" };
     }
     if (cloud === null) {
       return { label:"Источник неизвестен", tone:"unknown", icon:"mdi:cloud-question-outline" };
@@ -38,7 +39,7 @@ if (Panel && !Panel.prototype.__starkUiV096) {
       return { label:"От батареи", tone:"warn", icon:"mdi:battery-arrow-down-outline" };
     }
     if (mode === "line_mode") {
-      const required = ["input_voltage", "output_voltage", "battery_capacity", "output_load"];
+      const required = info?.source === "local" ? ["input_voltage", "output_voltage", "battery_voltage", "output_load"] : ["input_voltage", "output_voltage", "battery_capacity", "output_load"];
       if (required.every((key) => this._available(this._state(device, key)))) {
         return { label:"Нормально", tone:"good", icon:"mdi:check-circle-outline" };
       }

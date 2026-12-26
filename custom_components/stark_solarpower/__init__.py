@@ -7,6 +7,7 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
@@ -14,6 +15,8 @@ from .api import StarkSolarPowerApi
 from .const import DOMAIN
 from .coordinator import StarkSolarPowerCoordinator
 from .panel import async_register_ups_panel, async_unregister_ups_panel
+from .local_coordinator import StarkLocalCoordinator
+from .transport_config import MODE_CLOUD, MODE_HYBRID, TransportSettings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,17 +32,29 @@ PANEL_ENTRY_IDS = "panel_entry_ids"
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Stark SolarPower while keeping the panel independent of cloud I/O."""
-    utc_offset = dt_util.now().utcoffset()
-    fallback_timezone_offset = (
-        int(utc_offset.total_seconds()) if utc_offset is not None else None
-    )
-    api = StarkSolarPowerApi(
-        async_get_clientsession(hass),
-        entry.data[CONF_USERNAME],
-        entry.data[CONF_PASSWORD],
-        fallback_timezone_offset=fallback_timezone_offset,
-    )
-    coordinator = StarkSolarPowerCoordinator(hass, entry, api)
+    try:
+        settings = TransportSettings.from_options(entry.options)
+    except ValueError as err:
+        raise ConfigEntryError("Invalid local Stark transport configuration") from err
+
+    # In local mode do not create a cloud client, even during cold startup.
+    api = None
+    if settings.mode in (MODE_CLOUD, MODE_HYBRID):
+        utc_offset = dt_util.now().utcoffset()
+        fallback_timezone_offset = (
+            int(utc_offset.total_seconds()) if utc_offset is not None else None
+        )
+        api = StarkSolarPowerApi(
+            async_get_clientsession(hass),
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
+            fallback_timezone_offset=fallback_timezone_offset,
+        )
+    if settings.mode == MODE_CLOUD:
+        assert api is not None
+        coordinator = StarkSolarPowerCoordinator(hass, entry, api)
+    else:
+        coordinator = StarkLocalCoordinator(hass, entry, settings, settings.backend(), api)
 
     # Publish ownership and register the application route before the first
     # fallible cloud discovery/telemetry refresh. A ConfigEntryNotReady retry

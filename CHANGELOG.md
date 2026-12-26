@@ -6,6 +6,13 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta016 / UI 0.9.11-beta009 — experimental D002, 2026-12-26
+
+- Add explicit local and hybrid NUT transport options to the existing config entry, preserving PN-based identity and cloud default.
+- Source-aware freshness, independent UPS failures, cloud-free local startup, conservative hybrid fallback and no fabricated cloud measurement timestamps.
+- Panel source indicators and diagnostics; geometry unchanged. Raw charge/runtime/current/temperature remain provisional diagnostics pending hardware parity.
+- Separate trial branch from cloud PR #100; no production installation, tag or public release.
+
 ### Integration 1.9.11-beta014 / UI 0.9.11-beta008 — candidate, 2026-12-20
 
 - Apply one primary-measurement validity check to live sensors, on-battery state and battery/fault events. A connection recovery without a newer valid measurement does not revive cached operational values.

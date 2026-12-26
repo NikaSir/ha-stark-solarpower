@@ -82,7 +82,8 @@ function status(text, indicator) {
 function overviewCard(panel, device) {
   const { channel, freshness: measuredFreshness } = panel._connectionStatusV066(device);
   const channelCurrent = channel.tone === "good" && measuredFreshness.tone === "current";
-  const timestampState = panel._state(device, "data_timestamp");
+  const info = panel._transportInfo(device);
+  const timestampState = !info || info.source === "cloud" ? panel._state(device, "data_timestamp") : null;
   const sampleTime = Date.parse(timestampState?.state);
   const validTime = Number.isFinite(sampleTime) && sampleTime <= Date.now();
   const waiting = channelCurrent && timestampState?.attributes?.awaiting_new_sample === true;
@@ -96,7 +97,7 @@ function overviewCard(panel, device) {
     const state = panel._state(device, key)?.state;
     return current && String(state ?? "").trim() ? panel._numeric(device, key) : null;
   };
-  const last = !current && validTime
+  const last = !info && !current && validTime
     ? timestampState.attributes?.last_snapshot_readings : null;
   const lastReading = (key) => Number.isFinite(last?.[key]) ? last[key] : null;
   const retained = ["input_voltage", "output_voltage", "output_load", "battery_voltage", "battery_capacity"]
@@ -112,7 +113,7 @@ function overviewCard(panel, device) {
   const filled = Math.max(0, Math.min(10, Math.round((load ?? 0) / 10)));
   const segments = `<span class="ups-load-bar" aria-hidden="true">${Array.from({ length: 10 },
     (_, index) => `<i class="${index < filled ? "filled" : ""}"></i>`).join("")}</span>`;
-  const channelIndicator = CHANNEL_INDICATORS[channel.tone];
+  const channelIndicator = channel.kind === "local" ? {icon:"mdi:usb-port", tone: CHANNEL_INDICATORS[channel.tone].tone} : CHANNEL_INDICATORS[channel.tone];
   const freshnessIndicator = FRESHNESS_INDICATORS[freshness.tone];
   const autonomy = runtime(reading("battery_remain_time"));
   const entity = (key) => entityAttr(panel, device, key);
@@ -149,8 +150,8 @@ function overviewCard(panel, device) {
         ${status(freshness.label, freshnessIndicator)}
       </div>
       <dl>
-        <div${entity("data_timestamp")}><dt>Снимок</dt><dd>${esc(timestamp(panel, device, "data_timestamp"))}</dd></div>
-        <div${entity("last_successful_update")}><dt>Обмен</dt><dd>${esc(timestamp(panel, device, "last_successful_update"))}</dd></div>
+        <div${entity("data_timestamp")}><dt>Снимок</dt><dd>${esc(info && info.source !== "cloud" ? "—" : timestamp(panel, device, "data_timestamp"))}</dd></div>
+        <div${entity("last_successful_update")}><dt>Обмен</dt><dd>${esc(info?.source === "local" ? panel._formatDateTime(info.local_observed_at) : info?.source === "none" ? "—" : timestamp(panel, device, "last_successful_update"))}</dd></div>
       </dl>
     </details>
   </article>`;

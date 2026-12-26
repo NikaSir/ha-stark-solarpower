@@ -36,7 +36,7 @@ class DeviceStatusLampsUiV092Tests(unittest.TestCase):
     def test_delivery_versions_and_bundle_are_current(self):
         self.assertRegex(self.integration_manifest["version"], r"^\d+\.\d+\.\d+(?:-beta\d{3})?$")
         self.assertIn(self.integration_manifest["version"], self.panel_manifest["header"]["center_control"]["second_line"])
-        self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta008")
+        self.assertEqual(self.panel_manifest["ui_version"], "0.9.11-beta009")
         self.assertIn("BEGIN custom_components/stark_solarpower/frontend/stark-solarpower-panel-v092.js", self.bundle)
 
 

@@ -31,6 +31,9 @@ const ENTITY_KEYS = [
   "output_voltage",
   "output_load",
   "cloud_connected",
+  "local_connected",
+  "local_observation",
+  "transport_source",
   "data_stale",
   "on_battery",
   "data_timestamp",
@@ -55,6 +58,9 @@ const DIAGNOSTIC_GROUPS = [
     title: "Качество данных",
     items: [
       ["cloud_connected", "Облачная телеметрия"],
+      ["local_connected", "Локальная связь NUT"],
+      ["local_observation", "Последний опрос NUT"],
+      ["transport_source", "Источник данных"],
       ["data_stale", "Данные устарели"],
       ["data_age", "Возраст данных"],
       ["data_timestamp", "Время данных ИБП"],
@@ -240,13 +246,37 @@ class StarkSolarPowerPanel extends HTMLElement {
     return this._available(stateObj) ? stateObj.state === "on" : null;
   }
 
+  _transportInfo(device) {
+    const attrs = this._state(device, "data_stale")?.attributes;
+    return attrs && ["local", "hybrid"].includes(attrs.connection_mode) ? attrs : null;
+  }
+
+  _localMetricAllowed(device, key) {
+    const info = this._transportInfo(device);
+    if (!info || info.source === "cloud") return true;
+    return info.source === "local" && [
+      "input_voltage", "input_frequency", "output_voltage", "output_frequency",
+      "output_load", "battery_voltage", "mode", "on_battery"
+    ].includes(key);
+  }
+
   _freshnessFlag(device) {
+    const info = this._transportInfo(device);
+    if (info?.source === "none") return true;
+    if (info?.source === "local") {
+      const observed = Date.parse(info.local_observed_at);
+      const limit = Number(info.local_observation_limit_seconds);
+      if (info.local_connected !== true || !Number.isFinite(observed) ||
+          observed > Date.now() || !Number.isFinite(limit) || limit <= 0) return null;
+      return Date.now() - observed > limit * 1000 ? true : this._isOn(device, "data_stale");
+    }
     const timestamp = Date.parse(this._state(device, "data_timestamp")?.state);
     if (!Number.isFinite(timestamp) || timestamp > Date.now()) return null;
     return this._isOn(device, "data_stale");
   }
 
   _numeric(device, key) {
+    if (!this._localMetricAllowed(device, key)) return null;
     const stateObj = this._state(device, key);
     if (!this._available(stateObj)) return null;
     const value = Number(stateObj.state);
@@ -254,6 +284,7 @@ class StarkSolarPowerPanel extends HTMLElement {
   }
 
   _mode(device) {
+    if (!this._localMetricAllowed(device, "mode")) return null;
     const stateObj = this._state(device, "mode");
     return this._available(stateObj) ? stateObj.state : null;
   }
@@ -301,6 +332,14 @@ class StarkSolarPowerPanel extends HTMLElement {
   }
 
   _format(device, key, fallback = "—") {
+    const info = this._transportInfo(device);
+    if (info) {
+      if (key === "transport_source") return ({local:"NUT", cloud:"Облако", none:"Нет данных"})[info.source] || fallback;
+      if (key === "local_connected") return info.local_connected === true ? "Подключено" : "Нет связи";
+      if (key === "cloud_connected" && info.cloud_connected == null) return "Не опрашивается";
+      if (!["cloud_connected", "data_stale", "local_observation", "last_successful_update"].includes(key)
+          && !key.endsWith("_events") && !this._localMetricAllowed(device, key)) return fallback;
+    }
     const stateObj = this._state(device, key);
     if (!stateObj) return fallback;
     if (stateObj.state === "unavailable") return "Недоступно";

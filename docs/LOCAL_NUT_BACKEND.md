@@ -1,12 +1,9 @@
-# Stark local NUT backend — experimental milestone D001
+# Stark local NUT backend — experimental milestone D002
 
-Status: source-only experiment, **not an installable local-mode release**. Base:
-`main` at `e67f69c241c7eb0ead46c112f722c7a5022bc006` (1.9.11-beta014,
-UI 0.9.11-beta008). The independent cloud polling candidate beta015 / PR #100
-is not part of this branch. Existing setup, config flow, manifest, coordinator,
-panel and registered entities remain unchanged. No cloud requests or physical
-UPS commands are sent by the new module. The experiment is not activated by
-installing this source tree; no release or tag is needed for review.
+Status: D002 opt-in trial candidate, integration 1.9.11-beta016 / UI
+0.9.11-beta009. The independent beta015 cloud polling PR #100 is not included.
+D001 stands on main beta014. Existing cloud entries default to cloud; no live
+HA configuration, NUT server, or cloud account has been changed by development.
 
 ## D001: implemented read-only protocol and normalization
 
@@ -57,51 +54,53 @@ the UPS physically measured each value at receipt time. `measurement_at`
 remains None. `recent` checks observation age, not physical sample age.
 Do not pass receipt time into `StarkDeviceSnapshot.cloud_timestamp`.
 
-## D002: coordinator and config-entry work (not yet implemented)
+## D002: implemented coordinator and existing-entry options
 
-1. Persist an explicit PN -> NUT alias/identity binding inside the existing entry,
-   with versioned validation and rollback. Use the existing PN/name as the
-   device identity and keep every unique_id/entity_id, disabled setting and
-   device identifier. No new entry or duplicate devices when changing transport.
-2. Keep cloud mode as the default for all existing entries; require explicit
-   approval/configuration before local mode can be installed and selected.
-   Local startup must use the persisted PN mapping without constructing a
-   cloud client, even if the WAN is unavailable.
-3. Introduce a source-neutral operational snapshot with source, transport
-   condition, observed_at, physical measurement_at (optional), and separate
-   source-specific validity. NUT DATA-STALE, timeout, identity mismatch,
-   partial data and recovery must be handled independently. No cloud timestamp
-   fabrication. Preserve the existing cloud timestamp/interruption gate.
-4. Hybrid mode: prefer a valid local observation; switch to a valid cloud
-   measurement only under an explicit, source-aware fallback policy. Do not
-   silently merge non-synchronous data or emit synthetic battery/fault events
-   when a source changes. Distinguish cloud connectivity from local connectivity.
-   Keep the existing cloud diagnostic entity's meaning. Preserve prior
-   confirmed mode during unavailable/unknown states and initialize baselines
-   without replayed events.
-5. Update HA options/config flow, diagnostics, localization and panel contract
-   together only when the source-neutral model is agreed. The existing UI
-   assumes cloud telemetry and a vendor measurement timestamp; D001 must not
-   be plugged into that UI by impersonating a cloud sample. No UI change in D001.
+- Modes: cloud (unchanged default), local (no cloud client constructed),
+  hybrid (local first, one primary cloud fallback request per round only for a
+  failed UPS). Local polling 10 s; accepted cache-read age limit 30 s.
+  Cloud fallback retry gate 60 s per UPS with exponential backoff to 300 s
+  and account-wide authentication backoff. No detailed cloud poll in hybrid.
+- Persist the original device PN/name, vendor identifiers and explicit local
+  binding in entry options. Unique IDs remain PN-based. Changing mode does
+  not create a new entry or delete entities. Before saving local/hybrid settings,
+  verify all bindings and core values using a read-only NUT query and operator
+  confirmation of physical identity. No credentials or NUT host in diagnostics.
+- The panel distinguishes NUT, reserved cloud, and no active source. Cloud
+  timestamps remain unavailable in local mode. Observation time means the NUT
+  server response receipt, not the physical measurement time. Cloud-only data,
+  including charge, runtime, current and extended values, is not presented as
+  verified local operational telemetry. Those four provisional NUT values
+  are accessible in integration diagnostics. No synthetic battery or fault
+  events when switching source. Local fault mode is not inferred.
+- Hybrid never blends sources. Cloud fallback must be newer than the last
+  local observation; stale, future, interrupted or wrong-PN measurements are
+  rejected. Recovery to local discards the previous cloud cache.
 
-## Acceptance and rollback gates
+## Controlled field acceptance (not performed in D002)
 
-| Gate | D001 |
-|---|---|
-| Protocol framing, partial results, timeout, recovery, cancellation | Synthetic tests |
-| Serial mismatch, swapped devices, pin collisions, injection rejection | Synthetic tests |
-| Missing/invalid values, numeric zero, conservative modes, no invented age | Synthetic tests |
-| Real NUT server reachability / hardware timestamp / display field parity | Not tested by D001 |
-| Cold start and unplug/replug with stable physical identities | Not tested by D001 |
-| Existing HA registry preservation and cloud-free startup | D002 |
-| No spurious transition on switching sources, battery/fault events | D002 + field acceptance |
-| 48-hour parallel field observation then approved change | Pending/in separate operational work |
+1. Separately approve installation on a test HA or a supervised trial with
+   a fresh configuration backup and known-good previous version. Never install
+   this archive automatically. Record current entity IDs and device registry.
+2. Confirm NUT is local only, trusted, with two distinct UPS aliases.
+   Match physical units one at a time; prefer serial. A port/firmware pin is
+   experimental and needs unplug/replug and restart verification. Never turn
+   off UPS output or send NUT control commands for this check.
+3. In the existing integration options select local or hybrid explicitly,
+   enter the NUT endpoint, map each PN to the verified alias/pin, confirm, then
+   check voltage, frequency, battery voltage and load against the two physical
+   displays. Keep actual cloud mode until separately approved.
+4. Gate: each UPS remains independent on NUT failure/recovery, unavailable
+   readings are not zero, unknown modes do not invent battery/fault transitions,
+   cold startup without WAN keeps both known devices. Compare device and
+   entity registry before/after. Check mobile panel, automations and Recorder
+   growth (the local observation metadata changes each accepted poll).
+5. Collect 48 hours of comparative observations before any final migration.
+   No physical sample timestamp or derived charge/runtime parity is claimed.
+   Roll back by selecting cloud in existing options and reloading the entry;
+   if necessary restore the backed-up integration/configuration. Cloud
+   credentials are retained. The currently running HA is untouched.
 
-The baseline cloud integration is untouched. Rollback at this stage needs no
-HA action: discard the experimental branch or reset the review to its base.
-Never install or switch the running HA as part of these source-only tests.
-
-Synthetic test command:
-`python -m unittest discover -s tests -p test_local_nut_backend.py -v`.
-All network tests bind only to a fake server on loopback. No real host, serial,
-PN, credentials, or home configuration appear in the fixtures.
+Synthetic tests use only fake data and loopback NUT servers:
+`python -m unittest discover -s tests -p 'test_*.py'`.
+No real credentials, addresses, identities or physical measurements in fixtures.

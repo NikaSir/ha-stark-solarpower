@@ -57,6 +57,11 @@ if (Panel && !Panel.prototype.__starkUiV020) {
   };
 
   Panel.prototype._format = function (device, key, fallback = "—") {
+    const info = this._transportInfo(device);
+    if (info && key === "local_observation") return info.local_observed_at ? this._formatDateTime(info.local_observed_at) : fallback;
+    if (info?.source !== "cloud" && info && key === "data_timestamp") return fallback;
+    if (info?.source === "local" && key === "last_successful_update") return this._formatDateTime(info.local_observed_at);
+    if (info?.source === "none" && key === "last_successful_update") return fallback;
     const stateObj = this._state(device, key);
     if (
       stateObj &&

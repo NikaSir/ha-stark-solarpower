@@ -122,6 +122,8 @@ def _install_import_stubs() -> None:
         error: str | None = None
         interrupted_sample_at: datetime | None = None
         device: object = None
+        source: str = "cloud"
+        local_observed_at: datetime | None = None
 
     api.StarkDeviceSnapshot = StarkDeviceSnapshot
     sys.modules[api.__name__] = api
@@ -381,6 +383,32 @@ class PowerModeTruthTests(unittest.TestCase):
                         event._handle_coordinator_update()
                         event._handle_coordinator_update()
                         self.assertEqual(event._events, [inactive_event])
+
+    def test_transport_switch_seeds_mode_baseline_including_unknown_fault(self):
+        for key, active_mode, inactive_event in (
+            ("battery_mode_events", "Battery Mode", "battery_mode_exited"),
+            ("fault_mode_events", "Fault Mode", "fault_mode_cleared"),
+        ):
+            active = Snapshot({"bt_model": active_mode})
+            coordinator, device, _, _ = self._platform_entities(active)
+            event = event_platform.StarkSolarPowerEvent(
+                coordinator, device, _description(event_platform.EVENTS, key)
+            )
+            asyncio.run(event.async_added_to_hass())
+            event._handle_coordinator_update()
+            local = replace(active, source="local", cloud_timestamp=None,
+                            local_observed_at=datetime.now(UTC),
+                            values={"bt_model": "Line Mode"})
+            coordinator.data[device.pn] = local
+            event._handle_coordinator_update()
+            coordinator.data[device.pn] = replace(active, values={"bt_model": "Line Mode"})
+            event._handle_coordinator_update()
+            self.assertEqual(event._events, [])
+            coordinator.data[device.pn] = active
+            event._handle_coordinator_update()
+            coordinator.data[device.pn] = replace(active, values={"bt_model": "Line Mode"})
+            event._handle_coordinator_update()
+            self.assertEqual(event._events[-1], inactive_event)
 
     def test_same_confirmed_mode_after_gap_does_not_duplicate_event(self):
         now = datetime.now(UTC)
