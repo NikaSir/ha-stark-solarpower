@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "experiment/stark-local-nut"
+      - "experiment/stark-local-nut-beta017"
       - "release/**"
   pull_request:
   workflow_dispatch:

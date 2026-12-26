@@ -81,7 +81,7 @@ class StarkDeviceSnapshot:
     local_connected: bool | None = None
     local_observed_at: datetime | None = None
     local_error: str | None = None
-    local_diagnostics: dict[str, float] | None = None
+    local_diagnostics: dict[str, float | str] | None = None
     local_status: str | None = None
     local_identity_method: str | None = None
     cloud_error: str | None = None

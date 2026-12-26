@@ -108,15 +108,16 @@ function overviewCard(panel, device) {
     const value = measured(key);
     return value === null ? "—" : `${VOLTAGE.format(value)} В`;
   };
-  const charge = measured("battery_capacity");
+  const local = info?.source === "local";
+  const charge = local ? panel._localPanelValue(device, "battery.charge") : measured("battery_capacity");
   const load = measured("output_load");
   const filled = Math.max(0, Math.min(10, Math.round((load ?? 0) / 10)));
   const segments = `<span class="ups-load-bar" aria-hidden="true">${Array.from({ length: 10 },
     (_, index) => `<i class="${index < filled ? "filled" : ""}"></i>`).join("")}</span>`;
   const channelIndicator = channel.kind === "local" ? {icon:"mdi:usb-port", tone: CHANNEL_INDICATORS[channel.tone].tone} : CHANNEL_INDICATORS[channel.tone];
   const freshnessIndicator = FRESHNESS_INDICATORS[freshness.tone];
-  const autonomy = runtime(reading("battery_remain_time"));
-  const entity = (key) => entityAttr(panel, device, key);
+  const autonomy = local ? panel._localPanelText(device, "battery.runtime") : runtime(reading("battery_remain_time"));
+  const entity = (key) => local && ["battery_capacity", "battery_remain_time", "data_timestamp", "last_successful_update"].includes(key) ? "" : entityAttr(panel, device, key);
   return `<article class="ups-overview-card" aria-label="${esc(deviceTitle(device.name))}">
     <div class="ups-overview-hero">
       <div>
@@ -129,7 +130,7 @@ function overviewCard(panel, device) {
         </div>
         <div class="ups-overview-runtime ${autonomy === "—" ? "unknown" : ""}"${entity("battery_remain_time")}>
           <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
-          <div><span>Автономность</span><strong>${esc(autonomy)}</strong></div>
+          <div><span>${local ? "Автономность · оценка NUT" : "Автономность"}</span><strong>${esc(autonomy)}</strong></div>
         </div>
       </div>
       <img src="${UPS_ARTWORK}" alt="" width="136" height="100" decoding="async">
@@ -139,7 +140,7 @@ function overviewCard(panel, device) {
       ${metric("Питание", powerTitle, powerIcon, entity("mode"), powerTone)}
       ${metric("Нагрузка", load === null ? "—" : `${Math.round(load)} %`, "mdi:signal", entity("output_load"), tone("output_load"), segments)}
       ${metric("АКБ", voltage("battery_voltage"), "mdi:battery-outline", entity("battery_voltage"), tone("battery_voltage"))}
-      ${metric("Заряд", charge === null ? "—" : `${Math.round(charge)} %`, "mdi:battery-charging-outline", entity("battery_capacity"), tone("battery_capacity"))}
+      ${metric(local ? "Заряд · оценка NUT" : "Заряд", charge === null ? "—" : `${Math.round(charge)} %`, "mdi:battery-charging-outline", entity("battery_capacity"), tone("battery_capacity"))}
       ${metric("Вход", voltage("input_voltage"), "mdi:sine-wave", entity("input_voltage"), tone("input_voltage"))}
       ${metric("Выход", voltage("output_voltage"), "mdi:sine-wave", entity("output_voltage"), tone("output_voltage"))}
     </div>
@@ -151,7 +152,7 @@ function overviewCard(panel, device) {
       </div>
       <dl>
         <div${entity("data_timestamp")}><dt>Снимок</dt><dd>${esc(info && info.source !== "cloud" ? "—" : timestamp(panel, device, "data_timestamp"))}</dd></div>
-        <div${entity("last_successful_update")}><dt>Обмен</dt><dd>${esc(info?.source === "local" ? panel._formatDateTime(info.local_observed_at) : info?.source === "none" ? "—" : timestamp(panel, device, "last_successful_update"))}</dd></div>
+        <div${entity("last_successful_update")}><dt>${local ? "Опрос NUT" : "Обмен"}</dt><dd>${esc(info?.source === "local" ? panel._formatDateTime(info.local_observed_at) : info?.source === "none" ? "—" : timestamp(panel, device, "last_successful_update"))}</dd></div>
       </dl>
     </details>
   </article>`;
@@ -294,8 +295,13 @@ if (Panel) {
     return this._view === "overview" ? "overview" : previousContext.call(this);
   };
   Panel.prototype._viewStructureKeyV080 = function () {
-    if (this._view !== "overview") return previousStructure.call(this);
-    return JSON.stringify(this._devices.map(({ id, name, entities }) => [id, name, entities]));
+    // Source transitions change entity-link ownership (estimates are not cloud
+    // entities). Remount only the affected cached work view, not the shell.
+    if (this._view !== "overview") {
+      const device = this._selectedDeviceV051?.();
+      return JSON.stringify([previousStructure.call(this), this._transportInfo(device)?.source || "cloud-default"]);
+    }
+    return JSON.stringify(this._devices.map((device) => [device.id, device.name, device.entities, this._transportInfo(device)?.source || "cloud-default"]));
   };
 
   Panel.prototype._render = function () {

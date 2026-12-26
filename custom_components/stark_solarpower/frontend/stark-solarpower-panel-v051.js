@@ -60,7 +60,8 @@ if (Panel && !Panel.prototype.__starkUiV051) {
 
   Panel.prototype._renderStateSummaryV051 = function (device, trusted, onBattery) {
     const inputVoltage = this._numeric(device, "input_voltage");
-    const battery = this._numeric(device, "battery_capacity");
+    const local = this._transportInfo(device)?.source === "local";
+    const battery = local ? this._localPanelValue(device, "battery.charge") : this._numeric(device, "battery_capacity");
     const quality = this._lineQualityV050(inputVoltage, trusted && !onBattery);
     const lineState = !trusted
       ? { label: "Не подтверждена", tone: "unknown" }
@@ -74,10 +75,10 @@ if (Panel && !Panel.prototype.__starkUiV051) {
       : battery === null
         ? { label: "Неизвестна", tone: "unknown" }
         : onBattery
-          ? { label: "Питает нагрузку", tone: battery <= 20 ? "bad" : "warn" }
+          ? { label: "Питает нагрузку", tone: battery <= 20 && !local ? "bad" : "warn" }
           : battery <= 20
-            ? { label: "Низкий заряд", tone: "bad" }
-            : { label: "Резерв готов", tone: "good" };
+            ? { label: local ? "Низкая оценка NUT" : "Низкий заряд", tone: local ? "warn" : "bad" }
+            : { label: local ? "Оценка NUT" : "Резерв готов", tone: local ? "unknown" : "good" };
 
     return `<article class="state-card-v051 card-v051">
       <h3>Состояние</h3>
@@ -93,15 +94,15 @@ if (Panel && !Panel.prototype.__starkUiV051) {
           <div><span>Качество</span><strong class="tone-${esc(quality.tone)}">${esc(quality.label)}</strong></div>
         </div>
       </div>
-      <div class="state-row-v051 battery" ${this._entityId(device, "battery_capacity") ? `data-entity="${esc(this._entityId(device, "battery_capacity"))}"` : ""}>
+      <div class="state-row-v051 battery" ${!local && this._entityId(device, "battery_capacity") ? `data-entity="${esc(this._entityId(device, "battery_capacity"))}"` : ""}>
         <div class="state-row-head-v051">
           <div><ha-icon icon="mdi:battery"></ha-icon><strong>АКБ</strong></div>
           ${this._statePillV051(batteryState.label, batteryState.tone)}
         </div>
         <div class="state-values-v051 three">
-          <div><span>Заряд</span><strong>${battery === null ? "—" : `${Math.round(battery)} %`}</strong></div>
+          <div><span>${local ? "Заряд · оценка NUT" : "Заряд"}</span><strong>${!trusted || battery === null ? "—" : `${Math.round(battery)} %`}</strong></div>
           <div><span>Напряжение</span><strong>${esc(this._format(device, "battery_voltage"))}</strong></div>
-          <div><span>Состояние</span><strong>${esc(onBattery ? "В работе" : "Заряжена")}</strong></div>
+          <div><span>Состояние</span><strong>${esc(!trusted ? "Не подтверждено" : onBattery ? "В работе" : this._mode(device) === "line_mode" ? "Не питает нагрузку" : "Неизвестно")}</strong></div>
         </div>
       </div>
     </article>`;
@@ -113,9 +114,7 @@ if (Panel && !Panel.prototype.__starkUiV051) {
 
     const headline = this._heroCopyV050(device);
     const freshness = this._freshnessV050(device);
-    const cloud = this._isOn(device, "cloud_connected");
-    const stale = this._isOn(device, "data_stale");
-    const trusted = this._connectionStatusV066(device).channel.tone === "good" && stale === false;
+    const trusted = this._connectionStatusV066(device).channel.tone === "good" && this._freshnessFlag(device) === false;
     const mode = this._mode(device);
     const onBattery = mode === "battery_mode" || this._isOn(device, "on_battery") === true;
     const reserve = this._reserveV050(device, trusted);
@@ -175,6 +174,17 @@ if (Panel && !Panel.prototype.__starkUiV051) {
   };
 
   Panel.prototype._detailRowV051 = function (device, key, label) {
+    const local = this._transportInfo(device)?.source === "local";
+    if (local) {
+      const fields = {ups_temperature: ["ups.temperature", "Температура ИБП · NUT"],
+        firmware: ["ups.firmware", "Прошивка · NUT"], output_current: ["output.current", "Выходной ток · NUT RAW"],
+        battery_remain_time: ["battery.runtime", "Автономность · оценка NUT"]};
+      if (key === "data_age" || fields[key]) {
+        const age = this._localObservationAge(device);
+        const text = key === "data_age" ? (age === null ? "—" : this._formatDuration(age)) : this._localPanelText(device, fields[key][0]);
+        return '<div class="detail-row-v051"><span>' + esc(key === "data_age" ? "Давность опроса NUT" : fields[key][1]) + '</span><strong>' + esc(text) + '</strong></div>';
+      }
+    }
     const entityId = this._entityId(device, key);
     if (!entityId) return "";
     return `<div class="detail-row-v051" data-entity="${esc(entityId)}"><span>${esc(label)}</span><strong>${esc(this._format(device, key))}</strong></div>`;
@@ -183,17 +193,15 @@ if (Panel && !Panel.prototype.__starkUiV051) {
   Panel.prototype._renderUpsV051 = function () {
     const device = this._selectedDeviceV051();
     if (!device) return this._empty("UPS не найдены");
-    const cloud = this._isOn(device, "cloud_connected");
-    const stale = this._isOn(device, "data_stale");
-    const trusted = this._connectionStatusV066(device).channel.tone === "good" && stale === false;
+    const trusted = this._connectionStatusV066(device).channel.tone === "good" && this._freshnessFlag(device) === false;
     const onBattery = this._mode(device) === "battery_mode" || this._isOn(device, "on_battery") === true;
     return `<section class="single-view-v051">
       <article class="detail-card-v051 card-v051">
-        <div class="detail-head-v051"><div><span>ИБП</span><h2>${esc(device.name)}</h2><p>${esc(device.model || "STARK Country Online")}</p></div>${this._statePillV051(this._modeLabel(device), trusted ? (onBattery ? "warn" : "good") : "unknown")}</div>
+        <div class="detail-head-v051"><div><span>ИБП</span><h2>${esc(device.name)}</h2><p>${esc(device.model || "STARK Country Online")}</p></div>${this._statePillV051(trusted ? this._modeLabel(device) : "Не подтверждено", trusted ? (this._mode(device) === "fault_mode" ? "bad" : this._mode(device) === "line_mode" ? "good" : "warn") : "unknown")}</div>
         ${this._renderStateSummaryV051(device, trusted, onBattery)}
         <h3>Рабочие параметры</h3>
         <div class="detail-list-v051">
-          ${this._detailRowV051(device, "output_current", "Выходной ток")}
+          ${this._transportInfo(device)?.source === "local" ? this._detailRowV051(device, "battery_remain_time", "Автономность") : this._detailRowV051(device, "output_current", "Выходной ток")}
           ${this._detailRowV051(device, "ups_temperature", "Температура ИБП")}
           ${this._detailRowV051(device, "firmware", "Прошивка")}
           ${this._detailRowV051(device, "data_age", "Возраст данных")}
@@ -226,14 +234,14 @@ if (Panel && !Panel.prototype.__starkUiV051) {
       ["input_voltage", "Входное напряжение", "mdi:transmission-tower"],
       ["output_voltage", "Выходное напряжение", "mdi:sine-wave"],
       ["output_load", "Нагрузка", "mdi:gauge"],
-      ["battery_capacity", "Заряд АКБ", "mdi:battery"],
+      ["battery_capacity", this._transportInfo(device) ? "Заряд АКБ · история облака" : "Заряд АКБ", "mdi:battery"],
     ];
     return `<section class="single-view-v051"><article class="history-card history-card-v051">
       <div class="detail-head-v051"><div><span>ИСТОРИЯ</span><h2>${esc(device.name)}</h2><p>Открывается штатная история Home Assistant</p></div></div>
       <div class="history-metrics">
         ${items.map(([key, label, icon]) => {
           const entityId = this._entityId(device, key);
-          return entityId ? `<button class="history-link" data-entity="${esc(entityId)}"><ha-icon icon="${esc(icon)}"></ha-icon><span>${esc(label)}</span><strong>${esc(this._format(device, key))}</strong><ha-icon icon="mdi:chart-line"></ha-icon></button>` : "";
+          return entityId ? `<button class="history-link" data-entity="${esc(entityId)}"><ha-icon icon="${esc(icon)}"></ha-icon><span>${esc(label)}</span><strong>${esc(key === "battery_capacity" && this._transportInfo(device)?.source !== "cloud" && this._transportInfo(device) ? "—" : this._format(device, key))}</strong><ha-icon icon="mdi:chart-line"></ha-icon></button>` : "";
         }).join("")}
       </div>
     </article></section>`;

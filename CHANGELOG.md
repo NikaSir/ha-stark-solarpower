@@ -6,6 +6,14 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta017 / UI 0.9.11-beta010 — experimental D003, 2026-12-26
+
+- Expose only whitelisted current NUT observations as source-specific diagnostic attributes; legacy entity values and IDs are unchanged.
+- Show NUT charge/runtime as estimates, temperature and firmware with source labels; raw output current remains explicitly unverified in diagnostics.
+- Separate active source, local health, cloud reserve (not polled is neutral), and observation freshness. Never substitute NUT receipt time for physical measurement time.
+- Neutral collapsed unsupported extended/service parameters; no invented battery-ready state; preserve cloud charge history without treating it as NUT history.
+- Separate trial branch, no production deployment or transport/cadence changes.
+
 ### Integration 1.9.11-beta016 / UI 0.9.11-beta009 — experimental D002, 2026-12-26
 
 - Add explicit local and hybrid NUT transport options to the existing config entry, preserving PN-based identity and cloud default.

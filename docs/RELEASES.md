@@ -65,3 +65,10 @@ This repository-specific beta policy reflects the approved publication decision 
 - Branch experiment/stark-local-nut, integration 1.9.11-beta016 / UI 0.9.11-beta009.
 - Trial artifact only after exact-commit CI. No release/tag or merge, PR #100 remains independent.
 - Field acceptance and production installation are separate approvals; see LOCAL_NUT_BACKEND.md.
+
+## D003 experimental trial (2026-12-26)
+
+- Branch experiment/stark-local-nut-beta017, integration 1.9.11-beta017 / UI 0.9.11-beta010.
+- Parent D002; installed branch unchanged. No public release/tag, no merge.
+- Source-aware panel only; legacy identities and polling policy remain unchanged.
+- Trial installation and physical acceptance require separate approval.

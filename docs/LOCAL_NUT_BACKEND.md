@@ -104,3 +104,27 @@ Do not pass receipt time into `StarkDeviceSnapshot.cloud_timestamp`.
 Synthetic tests use only fake data and loopback NUT servers:
 `python -m unittest discover -s tests -p 'test_*.py'`.
 No real credentials, addresses, identities or physical measurements in fixtures.
+
+
+## D003: source-aware Hybrid panel (beta017)
+
+The existing data-stale diagnostic entity carries a whitelisted
+`local_panel_values` attribute only for an accepted, current local observation.
+No new entity IDs or legacy measurement mappings are introduced. UI checks the
+observation age independently (including invalid/future timestamps). Charge
+(percent) and autonomy (seconds converted to hours/minutes) are explicitly
+NUT estimates, not calibrated values, and not recorded into the legacy cloud
+charge/runtime sensors. Temperature and firmware are explicitly NUT values.
+Output current is RAW/unverified because an observed zero can be inconsistent
+with active load; it is not shown as a reliable working parameter. NUT battery
+pack count is not mapped. Unsupported cloud fields remain neutral, grouped in
+collapsible diagnostics. Cloud-only charge history remains available and does
+not represent current NUT estimates. No extra reads, control commands, changes
+to polling or fallback, or artificial physical timestamps. A source change
+rebuilds the affected cached view to prevent estimate links opening cloud
+entities; regular observations patch the existing view.
+
+Acceptance: with real equipment in a separately approved installation, verify
+charge/runtime calibration, temperature/firmware, NUT observation age, natural
+fallback and recovery on each UPS, unchanged registry and Recorder behavior;
+check mobile Companion app (portrait/landscape, tap, scroll and zoom).

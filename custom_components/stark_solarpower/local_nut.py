@@ -126,7 +126,7 @@ class NutObservation:
     identity_method: str
     raw_status: str | None
     values: Mapping[str, float | str]
-    diagnostic_values: Mapping[str, float]
+    diagnostic_values: Mapping[str, float | str]
     # The NUT LIST VAR cache has no verified physical measurement timestamp.
     measurement_at: datetime | None = None
 
@@ -177,7 +177,7 @@ def normalize(
         raise ValueError("Observation time must be timezone aware")
     identity_method = binding.verify(variables)
     values: dict[str, float | str] = {}
-    diagnostics: dict[str, float] = {}
+    diagnostics: dict[str, float | str] = {}
     for nut_key, stark_key in _COMMON_FIELDS.items():
         value = _number(variables.get(nut_key))
         if value is not None:
@@ -186,6 +186,9 @@ def normalize(
         value = _number(variables.get(key), signed=key == "ups.temperature")
         if value is not None and (key != "battery.charge" or value <= 100):
             diagnostics[key] = value
+    firmware = variables.get("ups.firmware")
+    if firmware and re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", firmware):
+        diagnostics["ups.firmware"] = firmware
     status = variables.get("ups.status")
     mode = _mode(status)
     if mode is not None:

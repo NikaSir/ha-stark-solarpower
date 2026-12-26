@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from math import isfinite
+import re
 
 from .api import StarkDeviceSnapshot
 from .const import LOCAL_STALE_AFTER, STALE_AFTER
@@ -107,3 +108,29 @@ def local_connection(snapshot: StarkDeviceSnapshot) -> bool | None:
 def last_successful_exchange(snapshot: StarkDeviceSnapshot) -> datetime | None:
     """Known latest selected-source exchange; never an invented startup time."""
     return snapshot.fetched_at if getattr(snapshot, "source", "cloud") != "none" else None
+
+
+def local_panel_values(
+    snapshot: StarkDeviceSnapshot, *, now: datetime | None = None,
+) -> dict[str, float | str]:
+    """Whitelisted provisional NUT observations, never legacy entity values."""
+    if (
+        snapshot.source != "local" or snapshot.local_connected is not True
+        or not is_live_sample(snapshot, now=now)
+    ):
+        return {}
+    raw = snapshot.local_diagnostics or {}
+    result: dict[str, float | str] = {}
+    for key in ("battery.charge", "battery.runtime", "ups.temperature", "output.current"):
+        value = raw.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
+            continue
+        if key != "ups.temperature" and value < 0:
+            continue
+        if key == "battery.charge" and value > 100:
+            continue
+        result[key] = value
+    firmware = raw.get("ups.firmware")
+    if isinstance(firmware, str) and re.fullmatch(r"[A-Za-z0-9._+-]{1,64}", firmware):
+        result["ups.firmware"] = firmware
+    return result

@@ -251,10 +251,39 @@ class StarkSolarPowerPanel extends HTMLElement {
     return attrs && ["local", "hybrid"].includes(attrs.connection_mode) ? attrs : null;
   }
 
+  _localPanelValue(device, key) {
+    const info = this._transportInfo(device);
+    if (info?.source !== "local" || info.local_connected !== true || this._freshnessFlag(device) !== false) return null;
+    const value = info.local_panel_values?.[key];
+    if (key === "ups.firmware") return typeof value === "string" && /^[A-Za-z0-9._+-]{1,64}$/.test(value) ? value : null;
+    if (!Number.isFinite(value) || (key !== "ups.temperature" && value < 0) || (key === "battery.charge" && value > 100)) return null;
+    return value;
+  }
+
+  _localObservationAge(device) {
+    const at = Date.parse(this._transportInfo(device)?.local_observed_at);
+    return Number.isFinite(at) && at <= Date.now() ? (Date.now() - at) / 1000 : null;
+  }
+
+  _localPanelText(device, key) {
+    const value = this._localPanelValue(device, key);
+    if (value === null) return "—";
+    const number = new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 1});
+    if (key === "battery.charge") return number.format(value) + " %";
+    if (key === "battery.runtime") {
+      const minutes = Math.round(value / 60);
+      return "≈ " + Math.floor(minutes / 60) + " ч " + String(minutes % 60).padStart(2, "0") + " мин";
+    }
+    if (key === "ups.temperature") return number.format(value) + " °C";
+    if (key === "output.current") return number.format(value) + " А (RAW, не проверен)";
+    return value;
+  }
+
   _localMetricAllowed(device, key) {
     const info = this._transportInfo(device);
-    if (!info || info.source === "cloud") return true;
-    return info.source === "local" && [
+    if (!info) return true;
+    if (info.source === "cloud") return this._freshnessFlag(device) === false;
+    return info.source === "local" && this._freshnessFlag(device) === false && [
       "input_voltage", "input_frequency", "output_voltage", "output_frequency",
       "output_load", "battery_voltage", "mode", "on_battery"
     ].includes(key);
@@ -484,7 +513,17 @@ class StarkSolarPowerPanel extends HTMLElement {
     const cloud = this._isOn(device, "cloud_connected");
     const stale = this._isOn(device, "data_stale");
     const extended = this._extendedAvailable(device);
-    const rows = [
+    const info = this._transportInfo(device);
+    const freshness = this._freshnessFlag(device);
+    const localTone = info?.local_connected === false ? "bad" : info?.local_connected === true ? (freshness === false && info.source === "local" ? "good" : "warn") : "unknown";
+    const cloudTone = info?.cloud_connected === false ? "bad" : info?.cloud_connected === true ? "good" : "unknown";
+    const rows = info ? [
+      ["Основной канал NUT", info.local_connected === true ? "Подключено" : info.local_connected === false ? "Нет связи" : "Неизвестно", localTone],
+      ["Облако (резерв)", info.connection_mode === "local" ? "Не используется" : info.cloud_connected == null ? "Не опрашивается" : info.cloud_connected === true ? "Подключено" : "Нет связи", cloudTone],
+      ["Активный источник", info.source === "local" ? "NUT" : info.source === "cloud" ? "Облако" : "Нет данных", info.source === "none" ? "bad" : freshness === false ? "good" : "warn"],
+      [info.source === "local" ? "Свежесть опроса NUT" : "Свежесть данных", freshness === false ? "Актуально" : freshness === true ? "Устарело" : "Неизвестно", freshness === false ? "good" : freshness === true ? "warn" : "unknown"],
+      ["Расширенная телеметрия", info.source === "local" && this._localPanelValue(device, "ups.temperature") !== null ? "Частично · NUT" : "Не опрашивается", "unknown"],
+    ] : [
       ["Основной канал SolarPower", cloud === true ? "Работает" : cloud === false ? "Недоступен" : "Неизвестно", cloud === true ? "good" : "bad"],
       ["Свежесть snapshot", stale === false ? "Актуально" : stale === true ? "Устарело" : "Неизвестно", stale === false ? "good" : stale === true ? "warn" : "bad"],
       ["Расширенная телеметрия", extended ? "Доступна" : "Недоступна", extended ? "good" : "warn"],
@@ -506,15 +545,76 @@ class StarkSolarPowerPanel extends HTMLElement {
       <section class="diagnostic-card">
         <div class="card-head compact">
           <div><div class="eyebrow">Диагностика</div><h2>${escapeHtml(device.name)}</h2></div>
-          <span class="mini-version">${escapeHtml(this._format(device, "firmware"))}</span>
+          <span class="mini-version">${escapeHtml(this._transportInfo(device)?.source === "local" ? this._localPanelText(device, "ups.firmware") : this._format(device, "firmware"))}</span>
         </div>
         ${this._renderDiagnosticSummary(device)}
         ${DIAGNOSTIC_GROUPS.map((group) => this._renderDiagnosticGroup(device, group)).join("")}
       </section>
-      <p class="hint">Недоступно не считается нормой. Основной и расширенный облачные каналы оцениваются раздельно.</p>`;
+      <p class="hint">${this._transportInfo(device) ? "Время опроса NUT не является временем физического измерения. Оценки NUT не подтверждены контрольным разрядом. Облачные сервисные поля в локальном режиме не опрашиваются." : "Недоступно не считается нормой. Основной и расширенный облачные каналы оцениваются раздельно."}</p>`;
   }
 
   _renderDiagnosticGroup(device, group) {
+    const info = this._transportInfo(device);
+    if (info) {
+      const local = info.source === "local";
+      const none = info.source === "none";
+      const sourceSpecific = {
+        battery_capacity: ["battery.charge", "Заряд · оценка NUT"],
+        battery_remain_time: ["battery.runtime", "Автономность · оценка NUT"],
+        ups_temperature: ["ups.temperature", "Температура ИБП · NUT"],
+        firmware: ["ups.firmware", "Прошивка ИБП · NUT"],
+        output_current: ["output.current", "Выходной ток · NUT RAW"],
+      };
+      const metadata = ["cloud_connected", "local_connected", "local_observation", "transport_source", "data_stale", "data_age", "data_timestamp", "last_successful_update"];
+      const row = (key, label) => {
+        let value = this._format(device, key);
+        let tone = "";
+        let id = this._entityId(device, key);
+        if (metadata.includes(key)) {
+          id = null;
+          if (key === "data_stale") {
+            const stale = this._freshnessFlag(device);
+            value = stale === true ? "Да" : stale === false ? "Нет" : "Неизвестно";
+            tone = stale === true ? "text-warn" : stale === false ? "text-good" : "text-unknown";
+          }
+          if (key === "cloud_connected") {
+            value = info.connection_mode === "local" ? "Не используется" : info.cloud_connected === true ? "Подключено" : info.cloud_connected === false ? "Нет связи" : "Не опрашивается";
+            tone = info.cloud_connected === false ? "text-bad" : info.cloud_connected === true ? "text-good" : "text-unknown";
+          }
+          if (key === "local_connected") {
+            value = info.local_connected === true ? "Подключено" : info.local_connected === false ? "Нет связи" : "Неизвестно";
+            tone = info.local_connected === false ? "text-bad" : info.local_connected === true ? "text-good" : "text-unknown";
+          }
+          if (key === "local_observation") {
+            const age = this._localObservationAge(device);
+            value = age === null ? "—" : this._formatDateTime(info.local_observed_at);
+            tone = age === null ? "text-unknown" : age > Number(info.local_observation_limit_seconds) ? "text-warn" : local && this._freshnessFlag(device) === false ? "text-good" : "text-unknown";
+          }
+          if (key === "data_age" && local) {
+            label = "Давность опроса NUT";
+            const age = this._localObservationAge(device);
+            value = age === null ? "—" : this._formatDuration(age);
+            tone = this._freshnessFlag(device) === false ? "text-good" : "text-warn";
+          }
+          if (key === "data_timestamp" && local) { label = "Время замера ИБП"; value = "Не передаётся"; tone = "text-unknown"; }
+        } else if (local && sourceSpecific[key]) {
+          const [rawKey, rawLabel] = sourceSpecific[key];
+          label = rawLabel; value = this._localPanelText(device, rawKey); id = null;
+          tone = key === "output_current" && value !== "—" ? "text-warn" : value === "—" ? "text-unknown" : "";
+        } else if (none || !this._localMetricAllowed(device, key)) {
+          value = "—"; tone = "text-unknown";
+          if (none || !["input_voltage", "input_frequency", "output_voltage", "output_frequency", "output_load", "battery_voltage"].includes(key)) id = null;
+        } else if (!this._available(this._state(device, key))) {
+          tone = group.title === "Расширенная телеметрия" || group.title === "Сервисные параметры" ? "text-unknown" : "text-warn";
+        }
+        return '<div class="diagnostic-row"' + (id ? ' data-entity="' + escapeHtml(id) + '"' : '') + '><span>' + escapeHtml(label) + '</span><strong class="' + tone + '">' + escapeHtml(value) + '</strong></div>';
+      };
+      const optional = ["Расширенная телеметрия", "Сервисные параметры"].includes(group.title);
+      const items = group.items.filter(([key]) => metadata.includes(key) || sourceSpecific[key] || this._entityId(device, key));
+      const rows = items.map(([key,label]) => row(key,label)).join("");
+      return optional ? '<details class="diagnostic-group"><summary>' + escapeHtml(group.title) + '</summary>' + rows + '</details>'
+        : '<div class="diagnostic-group"><h3>' + escapeHtml(group.title) + '</h3>' + rows + '</div>';
+    }
     const items = group.items.filter(([key]) => this._entityId(device, key));
     if (!items.length) return "";
     return `
@@ -655,6 +755,10 @@ class StarkSolarPowerPanel extends HTMLElement {
       .source-summary span { font-size:12px; color:var(--secondary-text-color); }
       .source-summary strong { font-size:12px; text-align:right; }
       .diagnostic-group { margin-top:17px; }
+      .diagnostic-group summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--secondary-text-color); }
+      .diagnostic-group summary::before { content:"▸"; margin-inline-end:8px; }
+      .diagnostic-group[open] summary::before { content:"▾"; }
+      .text-unknown { color:var(--secondary-text-color); }
       .diagnostic-group h3 { margin-bottom:7px; color:var(--secondary-text-color); }
       .diagnostic-row { min-height:44px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--divider-color); padding:8px 2px; }
       .diagnostic-row span { font-size:13px; min-width:0; }

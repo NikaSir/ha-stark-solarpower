@@ -18,7 +18,7 @@ from .api import StarkDeviceSnapshot
 from .const import MODE_BATTERY
 from .coordinator import StarkSolarPowerCoordinator
 from .entity import StarkSolarPowerEntity
-from .helpers import cloud_connection, local_connection, is_data_stale, is_live_sample
+from .helpers import cloud_connection, local_connection, is_data_stale, is_live_sample, local_panel_values
 from .const import LOCAL_STALE_AFTER
 from .mode import mode_is
 
@@ -126,6 +126,7 @@ class StarkSolarPowerBinarySensor(StarkSolarPowerEntity, BinarySensorEntity):
             "local_observed_at": observation.isoformat() if observation else None,
             "local_observation_limit_seconds": int(LOCAL_STALE_AFTER.total_seconds()),
             "local_error": snapshot.local_error,
+            "local_panel_values": local_panel_values(snapshot),
             "cloud_error": snapshot.cloud_error,
         }
 
