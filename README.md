@@ -12,6 +12,10 @@ Earlier production baseline: **v1.9.10** with the integration-owned UPS panel UI
 
 The integration has been field-tested on two STARK Country Online 1000 VA UPS devices with SolarPower Wi-Fi cards.
 
+## Experimental local backend
+
+Development of a read-only NUT backend is tracked in [the D001 design and acceptance matrix](docs/LOCAL_NUT_BACKEND.md). It is source-only and does not change installed integration behavior.
+
 ## Features
 
 - Cloud polling every 60 seconds.
