@@ -1,7 +1,7 @@
 # Stark SolarPower for Home Assistant
 
 > Current published GitHub prerelease: [**1.9.11-beta013**](https://github.com/NikaSir/ha-stark-solarpower/releases/tag/1.9.11-beta013) / UI **0.9.11-beta008**. It retains the last measured readings in gray during interruption. Candidate **1.9.11-beta014** (same UI version) strengthens operational entity and event validity; publication and device acceptance are separate steps.
-> Experimental branch D003: 1.9.11-beta017 / UI 0.9.11-beta010, source-aware Hybrid panel based on D002. See [test and rollback gates](docs/LOCAL_NUT_BACKEND.md). Not a published release.
+> Experimental branch D004: 1.9.11-beta018 / UI 0.9.11-beta011, event-time and history presentation fix based on D003. See [test and rollback gates](docs/LOCAL_NUT_BACKEND.md). Not a published release.
 
 
 ![Stark SolarPower integration icon](custom_components/stark_solarpower/brand/icon.png)
@@ -52,7 +52,7 @@ Navigation contract:
 - sidebar title: `ИБП Stark`;
 - icon: `mdi:battery-charging`;
 - preferred view: `overview`;
-- candidate panel UI version: `0.9.11-beta010`;
+- candidate panel UI version: `0.9.11-beta011`;
 - product artwork: `Stark Country 1000 ONLINE (16A)`.
 
 Views:

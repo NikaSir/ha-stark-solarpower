@@ -128,3 +128,23 @@ Acceptance: with real equipment in a separately approved installation, verify
 charge/runtime calibration, temperature/firmware, NUT observation age, natural
 fallback and recovery on each UPS, unchanged registry and Recorder behavior;
 check mobile Companion app (portrait/landscape, tap, scroll and zoom).
+
+
+## D004: event history and current state (beta018)
+
+Home Assistant EventEntity state is the time of the last fired event and its
+event_type attribute identifies the transition. A restored entity's
+last_changed metadata is not the event time. The panel validates the event
+type for its category and the timezone-qualified timestamp, shows absolute
+and relative HA event time, and never substitutes last_changed or an
+invented physical measurement time. Unknown/never-fired, unavailable and
+invalid/future event data remain distinct. Current source, power and freshness
+are shown separately from history, including an unpolled Hybrid cloud reserve
+and explicitly historical extended telemetry. No history is deleted; no event
+generation, polling, NUT mapping, or automation behavior changes.
+
+Acceptance: with separately approved installation, compare both UPS event
+entities' state and event_type with the panel, including restored events
+after restart, device switching, unavailable entities and a real or naturally
+observed source transition. Confirm history is not mistaken for current
+health. Mobile layout and actions require real Companion app acceptance.

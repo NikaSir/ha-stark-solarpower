@@ -213,15 +213,29 @@ if (Panel && !Panel.prototype.__starkUiV051) {
   Panel.prototype._renderEventsV051 = function () {
     const device = this._selectedDeviceV051();
     if (!device) return this._empty("UPS не найдены");
+    const info = this._transportInfo(device);
+    const cloud = info ? info.cloud_connected : this._isOn(device, "cloud_connected");
+    const local = info?.source === "local" && info.local_connected === true;
+    const remote = (info ? info.source === "cloud" : true) && cloud === true;
+    const source = local ? "NUT" : remote ? "Облако" : "Источник не подтверждён";
+    const stale = this._freshnessFlag(device);
+    const mode = (local || remote) && stale === false ? this._mode(device) : null;
+    const power = ["line_mode", "battery_mode", "fault_mode", "bypass_mode", "standby_mode", "shutdown_mode"].includes(mode)
+      ? this._modeLabel(device) : "Не подтверждено";
+    const freshness = stale === true ? "Данные устарели"
+      : stale === false && (local || remote) ? "Данные актуальны" : "Свежесть не подтверждена";
+    const cloudLabel = info?.connection_mode === "hybrid" ? "Облако (резерв)" : "Облако";
+    const cloudStatus = info?.connection_mode === "local" || (info?.connection_mode === "hybrid" && cloud == null)
+      ? "Не опрашивается" : cloud === true ? "Подключено" : cloud === false ? "Недоступно" : "Неизвестно";
     return `<section class="single-view-v051">
       <article class="events-card-v051 card-v051">
-        <div class="detail-head-v051"><div><span>СОБЫТИЯ</span><h2>${esc(device.name)}</h2><p>Последние подтверждённые изменения состояний</p></div></div>
+        <div class="detail-head-v051"><div><span>СОБЫТИЯ</span><h2>${esc(device.name)}</h2><p>Сейчас: ${esc(source)} · ${esc(power)} · ${esc(freshness)}</p><p>${esc(cloudLabel)}: ${esc(cloudStatus)}</p><p>Последние зарегистрированные события (время HA)</p></div></div>
         <div class="events-list-v051">
           ${this._eventRow(device, "battery_mode_events", "Режим АКБ")}
-          ${this._eventRow(device, "cloud_telemetry_events", "Облако")}
+          ${this._eventRow(device, "cloud_telemetry_events", "Облако · история")}
           ${this._eventRow(device, "data_freshness_events", "Свежесть данных")}
           ${this._eventRow(device, "fault_mode_events", "Аварийный режим")}
-          ${this._eventRow(device, "extended_telemetry_events", "Расширенная телеметрия")}
+          ${this._eventRow(device, "extended_telemetry_events", "Расширенная телеметрия · история")}
         </div>
       </article>
     </section>`;

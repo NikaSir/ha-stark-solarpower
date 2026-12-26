@@ -90,19 +90,51 @@ if (Panel && !Panel.prototype.__starkUiV020) {
     return labels[raw] || raw;
   };
 
+  // HA EventEntity.state is the timestamp of the last fired event.
+  // last_changed is state-machine metadata and can change on restoration.
+  Panel.prototype._eventTimestamp = function (value) {
+    if (typeof value !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+    if (!match) return null;
+    const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+    const calendar = new Date(Date.UTC(year, month - 1, day));
+    if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 ||
+        calendar.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) return null;
+    const time = Date.parse(value);
+    return Number.isFinite(time) && time <= Date.now() ? value : null;
+  };
+
   Panel.prototype._eventRow = function (device, key, label) {
     const entityId = this._entityId(device, key);
-    if (!entityId) return "";
     const stateObj = this._state(device, key);
-    const available = this._available(stateObj);
-    const raw = stateObj?.attributes?.event_type || (available ? stateObj.state : "Не было событий");
-    const relative = available ? this._formatRelative(stateObj.last_changed) : "";
-    const absolute = available ? this._formatDateTime(stateObj.last_changed) : "";
-    return `<div class="event-row event-row-v2" data-entity="${esc(entityId)}">
+    const raw = stateObj?.attributes?.event_type;
+    const allowed = {
+      battery_mode_events: ["battery_mode_entered", "battery_mode_exited"],
+      cloud_telemetry_events: ["telemetry_lost", "telemetry_restored"],
+      data_freshness_events: ["data_stale", "data_fresh"],
+      fault_mode_events: ["fault_mode_entered", "fault_mode_cleared"],
+      extended_telemetry_events: ["extended_telemetry_lost", "extended_telemetry_restored"],
+    };
+    let message = "Нет данных";
+    let detail = "";
+    if (stateObj?.state === "unknown" && raw == null) {
+      message = "Не было событий";
+    } else if (this._available(stateObj)) {
+      if (!allowed[key]?.includes(raw)) {
+        message = "Тип события не подтверждён";
+      } else {
+        message = this._eventLabel(raw);
+        const timestamp = this._eventTimestamp(stateObj.state);
+        detail = timestamp
+          ? `${this._formatDateTime(timestamp)} · ${this._formatRelative(timestamp)}`
+          : "Время события не подтверждено";
+      }
+    }
+    return `<div class="event-row event-row-v2"${entityId ? ` data-entity="${esc(entityId)}"` : ""}>
       <span>${esc(label)}</span>
       <div class="event-copy">
-        <strong>${esc(this._eventLabel(raw))}</strong>
-        ${relative ? `<small title="${esc(absolute)}">${esc(relative)}</small>` : ""}
+        <strong>${esc(message)}</strong>
+        ${detail ? `<small>${esc(detail)}</small>` : ""}
       </div>
     </div>`;
   };
@@ -168,7 +200,9 @@ if (Panel && !Panel.prototype.__starkUiV020) {
         color: var(--secondary-text-color);
         font-size: 10px;
         font-weight: 500;
-        white-space: nowrap;
+        white-space: normal;
+        text-align: right;
+        overflow-wrap: anywhere;
       }
       @media (max-width: 430px) {
         .diagnostic-row { gap: 8px; }

@@ -72,3 +72,10 @@ This repository-specific beta policy reflects the approved publication decision 
 - Parent D002; installed branch unchanged. No public release/tag, no merge.
 - Source-aware panel only; legacy identities and polling policy remain unchanged.
 - Trial installation and physical acceptance require separate approval.
+
+
+## D004 experimental trial (2026-12-26)
+
+- Branch experiment/stark-local-nut-beta018, integration 1.9.11-beta018 / UI 0.9.11-beta011.
+- Parent D003. Event display only; no runtime backend or entity registry changes.
+- Exact-commit CI required before delivery; no release/tag, merge, or live installation.

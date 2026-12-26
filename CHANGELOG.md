@@ -6,6 +6,13 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta018 / UI 0.9.11-beta011 — experimental D004, 2026-12-26
+
+- Display the last fired Home Assistant event timestamp from EventEntity state, not state-machine last_changed; distinguish unavailable, never-fired and invalid/future event data.
+- Separate current source, power, freshness and cloud reserve from historical events. An intentionally unpolled cloud reserve is neutral, not a new loss.
+- Keep historical cloud and extended events, entity IDs and long-press links; do not generate or replay events, change polling, or modify automations.
+- Separate trial branch; production beta017 unchanged.
+
 ### Integration 1.9.11-beta017 / UI 0.9.11-beta010 — experimental D003, 2026-12-26
 
 - Expose only whitelisted current NUT observations as source-specific diagnostic attributes; legacy entity values and IDs are unchanged.

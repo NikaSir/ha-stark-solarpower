@@ -1317,19 +1317,51 @@ if (Panel && !Panel.prototype.__starkUiV020) {
     return labels[raw] || raw;
   };
 
+  // HA EventEntity.state is the timestamp of the last fired event.
+  // last_changed is state-machine metadata and can change on restoration.
+  Panel.prototype._eventTimestamp = function (value) {
+    if (typeof value !== "string") return null;
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+    if (!match) return null;
+    const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+    const calendar = new Date(Date.UTC(year, month - 1, day));
+    if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 ||
+        calendar.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) return null;
+    const time = Date.parse(value);
+    return Number.isFinite(time) && time <= Date.now() ? value : null;
+  };
+
   Panel.prototype._eventRow = function (device, key, label) {
     const entityId = this._entityId(device, key);
-    if (!entityId) return "";
     const stateObj = this._state(device, key);
-    const available = this._available(stateObj);
-    const raw = stateObj?.attributes?.event_type || (available ? stateObj.state : "Не было событий");
-    const relative = available ? this._formatRelative(stateObj.last_changed) : "";
-    const absolute = available ? this._formatDateTime(stateObj.last_changed) : "";
-    return `<div class="event-row event-row-v2" data-entity="${esc(entityId)}">
+    const raw = stateObj?.attributes?.event_type;
+    const allowed = {
+      battery_mode_events: ["battery_mode_entered", "battery_mode_exited"],
+      cloud_telemetry_events: ["telemetry_lost", "telemetry_restored"],
+      data_freshness_events: ["data_stale", "data_fresh"],
+      fault_mode_events: ["fault_mode_entered", "fault_mode_cleared"],
+      extended_telemetry_events: ["extended_telemetry_lost", "extended_telemetry_restored"],
+    };
+    let message = "Нет данных";
+    let detail = "";
+    if (stateObj?.state === "unknown" && raw == null) {
+      message = "Не было событий";
+    } else if (this._available(stateObj)) {
+      if (!allowed[key]?.includes(raw)) {
+        message = "Тип события не подтверждён";
+      } else {
+        message = this._eventLabel(raw);
+        const timestamp = this._eventTimestamp(stateObj.state);
+        detail = timestamp
+          ? `${this._formatDateTime(timestamp)} · ${this._formatRelative(timestamp)}`
+          : "Время события не подтверждено";
+      }
+    }
+    return `<div class="event-row event-row-v2"${entityId ? ` data-entity="${esc(entityId)}"` : ""}>
       <span>${esc(label)}</span>
       <div class="event-copy">
-        <strong>${esc(this._eventLabel(raw))}</strong>
-        ${relative ? `<small title="${esc(absolute)}">${esc(relative)}</small>` : ""}
+        <strong>${esc(message)}</strong>
+        ${detail ? `<small>${esc(detail)}</small>` : ""}
       </div>
     </div>`;
   };
@@ -1395,7 +1427,9 @@ if (Panel && !Panel.prototype.__starkUiV020) {
         color: var(--secondary-text-color);
         font-size: 10px;
         font-weight: 500;
-        white-space: nowrap;
+        white-space: normal;
+        text-align: right;
+        overflow-wrap: anywhere;
       }
       @media (max-width: 430px) {
         .diagnostic-row { gap: 8px; }
@@ -4101,15 +4135,29 @@ if (Panel && !Panel.prototype.__starkUiV051) {
   Panel.prototype._renderEventsV051 = function () {
     const device = this._selectedDeviceV051();
     if (!device) return this._empty("UPS не найдены");
+    const info = this._transportInfo(device);
+    const cloud = info ? info.cloud_connected : this._isOn(device, "cloud_connected");
+    const local = info?.source === "local" && info.local_connected === true;
+    const remote = (info ? info.source === "cloud" : true) && cloud === true;
+    const source = local ? "NUT" : remote ? "Облако" : "Источник не подтверждён";
+    const stale = this._freshnessFlag(device);
+    const mode = (local || remote) && stale === false ? this._mode(device) : null;
+    const power = ["line_mode", "battery_mode", "fault_mode", "bypass_mode", "standby_mode", "shutdown_mode"].includes(mode)
+      ? this._modeLabel(device) : "Не подтверждено";
+    const freshness = stale === true ? "Данные устарели"
+      : stale === false && (local || remote) ? "Данные актуальны" : "Свежесть не подтверждена";
+    const cloudLabel = info?.connection_mode === "hybrid" ? "Облако (резерв)" : "Облако";
+    const cloudStatus = info?.connection_mode === "local" || (info?.connection_mode === "hybrid" && cloud == null)
+      ? "Не опрашивается" : cloud === true ? "Подключено" : cloud === false ? "Недоступно" : "Неизвестно";
     return `<section class="single-view-v051">
       <article class="events-card-v051 card-v051">
-        <div class="detail-head-v051"><div><span>СОБЫТИЯ</span><h2>${esc(device.name)}</h2><p>Последние подтверждённые изменения состояний</p></div></div>
+        <div class="detail-head-v051"><div><span>СОБЫТИЯ</span><h2>${esc(device.name)}</h2><p>Сейчас: ${esc(source)} · ${esc(power)} · ${esc(freshness)}</p><p>${esc(cloudLabel)}: ${esc(cloudStatus)}</p><p>Последние зарегистрированные события (время HA)</p></div></div>
         <div class="events-list-v051">
           ${this._eventRow(device, "battery_mode_events", "Режим АКБ")}
-          ${this._eventRow(device, "cloud_telemetry_events", "Облако")}
+          ${this._eventRow(device, "cloud_telemetry_events", "Облако · история")}
           ${this._eventRow(device, "data_freshness_events", "Свежесть данных")}
           ${this._eventRow(device, "fault_mode_events", "Аварийный режим")}
-          ${this._eventRow(device, "extended_telemetry_events", "Расширенная телеметрия")}
+          ${this._eventRow(device, "extended_telemetry_events", "Расширенная телеметрия · история")}
         </div>
       </article>
     </section>`;
@@ -9360,7 +9408,7 @@ if (Panel && !Panel.prototype.__starkUiV098) {
 // BEGIN custom_components/stark_solarpower/frontend/stark-solarpower-panel-v099.js
 (() => {
 const Panel = customElements.get("stark-solarpower-panel");
-const UI_VERSION = "0.9.11-beta010";
+const UI_VERSION = "0.9.11-beta011";
 
 if (Panel) {
   Panel.prototype._headerVersionLabelV090 = function () {

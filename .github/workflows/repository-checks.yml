@@ -6,6 +6,7 @@ on:
       - main
       - "experiment/stark-local-nut"
       - "experiment/stark-local-nut-beta017"
+      - "experiment/stark-local-nut-beta018"
   pull_request:
   workflow_dispatch:
 
