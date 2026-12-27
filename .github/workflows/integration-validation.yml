@@ -7,6 +7,7 @@ on:
       - "experiment/stark-local-nut"
       - "experiment/stark-local-nut-beta017"
       - "experiment/stark-local-nut-beta018"
+      - "experiment/stark-local-nut-beta019"
       - "release/**"
   pull_request:
   workflow_dispatch:

@@ -37,9 +37,9 @@ def load():
         setattr(modules["aiohttp"], name, type(name, (Exception,), {}))
     with patch.dict(sys.modules, modules):
         return tuple(importlib.import_module("stark_d002_test." + name)
-                     for name in ("api", "transport_config", "local_nut", "local_coordinator", "helpers"))
+                     for name in ("api", "transport_config", "local_nut", "local_coordinator", "helpers", "cloud_supplement", "extended"))
 
-api, cfg, nut, coord, helpers = load()
+api, cfg, nut, coord, helpers, supplement, extended = load()
 
 
 def mapped(pn):

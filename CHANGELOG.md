@@ -6,6 +6,13 @@ All notable project changes are recorded here.
 
 ## 1.9.11 beta series
 
+### Integration 1.9.11-beta019 / UI 0.9.11-beta012 — experimental D005, 2026-12-27
+
+- Hybrid: each UPS is eligible for one hourly, bounded, sequential detail read while both local channels are healthy. Primary fallback takes priority; Local never uses cloud.
+- Separate persisted presentation cache for 13 cloud-only diagnostic fields, retaining the last valid value and receipt time independently per field. No cloud measurement timestamp is inferred and no expiry hides the cached values.
+- Gray diagnostic rows distinguish hourly supplementary cloud data from live NUT, primary cloud fallback, and historical events; no additional entities or changes to their semantics.
+- Existing NUT values, estimates, raw current, firmware, primary snapshots, event transitions and automations are not replaced with the auxiliary cache.
+
 ### Integration 1.9.11-beta018 / UI 0.9.11-beta011 — experimental D004, 2026-12-26
 
 - Display the last fired Home Assistant event timestamp from EventEntity state, not state-machine last_changed; distinguish unavailable, never-fired and invalid/future event data.

@@ -79,3 +79,11 @@ This repository-specific beta policy reflects the approved publication decision 
 - Branch experiment/stark-local-nut-beta018, integration 1.9.11-beta018 / UI 0.9.11-beta011.
 - Parent D003. Event display only; no runtime backend or entity registry changes.
 - Exact-commit CI required before delivery; no release/tag, merge, or live installation.
+
+### D005 — experimental beta019 (not released)
+
+- Branch `experiment/stark-local-nut-beta019`, integration `1.9.11-beta019`, UI `0.9.11-beta012`.
+- Parent: D004 beta018. Hourly isolated cloud-only diagnostics cache, see
+  `docs/LOCAL_NUT_BACKEND.md`. No change to the running HA during beta018 observation.
+- CI, owner approval, backup and separate live acceptance are required before
+  installation. PR #100 and the existing observation remain unchanged.

@@ -374,6 +374,15 @@ const MODE_LABELS = {
   unknown: "Неизвестно",
 };
 
+// Only display-only vendor keys; never use the cloud cache for NUT readings.
+const CLOUD_SUPPLEMENT_UNITS = {
+  positive_bus_voltage: "В", negative_bus_voltage: "В",
+  pfc_temperature: "°C", ambient_temperature: "°C", charger_temperature: "°C",
+  protocol_id: "", battery_piece_number: "", battery_group_number: "",
+  input_relay_status: "", output_relay_status: "", inverter_status: "",
+  dctodc_status: "", pfc_status: "",
+};
+
 const DIAGNOSTIC_GROUPS = [
   {
     title: "Качество данных",
@@ -570,6 +579,20 @@ class StarkSolarPowerPanel extends HTMLElement {
   _transportInfo(device) {
     const attrs = this._state(device, "data_stale")?.attributes;
     return attrs && ["local", "hybrid"].includes(attrs.connection_mode) ? attrs : null;
+  }
+
+  _cloudSupplementField(device, key) {
+    const info = this._transportInfo(device);
+    if (info?.connection_mode !== "hybrid" || !Object.hasOwn(CLOUD_SUPPLEMENT_UNITS, key)) return null;
+    const field = info.cloud_supplement?.values?.[key];
+    if (!field || !Number.isFinite(Date.parse(field.received_at))) return null;
+    const value = field.value;
+    if (!Number.isFinite(value) && typeof value !== "string" && typeof value !== "boolean") return null;
+    const text = typeof value === "number"
+      ? new Intl.NumberFormat("ru-RU", {maximumFractionDigits: 2}).format(value)
+      : String(value);
+    const unit = CLOUD_SUPPLEMENT_UNITS[key];
+    return {text: unit ? text + " " + unit : text, received: this._formatDateTime(field.received_at)};
   }
 
   _localPanelValue(device, key) {
@@ -844,6 +867,14 @@ class StarkSolarPowerPanel extends HTMLElement {
       ["Активный источник", info.source === "local" ? "NUT" : info.source === "cloud" ? "Облако" : "Нет данных", info.source === "none" ? "bad" : freshness === false ? "good" : "warn"],
       [info.source === "local" ? "Свежесть опроса NUT" : "Свежесть данных", freshness === false ? "Актуально" : freshness === true ? "Устарело" : "Неизвестно", freshness === false ? "good" : freshness === true ? "warn" : "unknown"],
       ["Расширенная телеметрия", info.source === "local" && this._localPanelValue(device, "ups.temperature") !== null ? "Частично · NUT" : "Не опрашивается", "unknown"],
+      ...(info.connection_mode === "hybrid" && info.cloud_supplement ? [[
+        "Облако (доп. данные)",
+        info.cloud_supplement.error === "request_failed" ? "Опрос не удался"
+          : info.cloud_supplement.error === "no_supported_fields" ? "Нет подходящих полей"
+          : info.cloud_supplement.error === "interrupted" ? "Опрос не завершён"
+          : info.cloud_supplement.last_attempt_at ? "Последние полученные" : "Ожидает опроса",
+        "unknown",
+      ]] : []),
     ] : [
       ["Основной канал SolarPower", cloud === true ? "Работает" : cloud === false ? "Недоступен" : "Неизвестно", cloud === true ? "good" : "bad"],
       ["Свежесть snapshot", stale === false ? "Актуально" : stale === true ? "Устарело" : "Неизвестно", stale === false ? "good" : stale === true ? "warn" : "bad"],
@@ -871,7 +902,7 @@ class StarkSolarPowerPanel extends HTMLElement {
         ${this._renderDiagnosticSummary(device)}
         ${DIAGNOSTIC_GROUPS.map((group) => this._renderDiagnosticGroup(device, group)).join("")}
       </section>
-      <p class="hint">${this._transportInfo(device) ? "Время опроса NUT не является временем физического измерения. Оценки NUT не подтверждены контрольным разрядом. Облачные сервисные поля в локальном режиме не опрашиваются." : "Недоступно не считается нормой. Основной и расширенный облачные каналы оцениваются раздельно."}</p>`;
+      <p class="hint">${this._transportInfo(device) ? "Время опроса NUT не является временем физического измерения. Оценки NUT не подтверждены контрольным разрядом. Если включён Hybrid, серые облачные поля опрашиваются раз в час и показывают последние полученные значения без гарантии актуальности; время получения не является временем замера. В Local облако не опрашивается." : "Недоступно не считается нормой. Основной и расширенный облачные каналы оцениваются раздельно."}</p>`;
   }
 
   _renderDiagnosticGroup(device, group) {
@@ -888,6 +919,12 @@ class StarkSolarPowerPanel extends HTMLElement {
       };
       const metadata = ["cloud_connected", "local_connected", "local_observation", "transport_source", "data_stale", "data_age", "data_timestamp", "last_successful_update"];
       const row = (key, label) => {
+        if (info.connection_mode === "hybrid" && info.cloud_supplement && Object.hasOwn(CLOUD_SUPPLEMENT_UNITS, key)) {
+          const field = this._cloudSupplementField(device, key);
+          return '<div class="diagnostic-row cloud-supplement-row"><span>' + escapeHtml(label)
+            + ' · облако</span><strong class="text-unknown">' + escapeHtml(field?.text ?? "—")
+            + '<small>' + escapeHtml(field ? "Получено: " + field.received : "Нет сохранённых данных") + '</small></strong></div>';
+        }
         let value = this._format(device, key);
         let tone = "";
         let id = this._entityId(device, key);
@@ -931,7 +968,7 @@ class StarkSolarPowerPanel extends HTMLElement {
         return '<div class="diagnostic-row"' + (id ? ' data-entity="' + escapeHtml(id) + '"' : '') + '><span>' + escapeHtml(label) + '</span><strong class="' + tone + '">' + escapeHtml(value) + '</strong></div>';
       };
       const optional = ["Расширенная телеметрия", "Сервисные параметры"].includes(group.title);
-      const items = group.items.filter(([key]) => metadata.includes(key) || sourceSpecific[key] || this._entityId(device, key));
+      const items = group.items.filter(([key]) => metadata.includes(key) || sourceSpecific[key] || this._entityId(device, key) || (info.connection_mode === "hybrid" && info.cloud_supplement && Object.hasOwn(CLOUD_SUPPLEMENT_UNITS, key)));
       const rows = items.map(([key,label]) => row(key,label)).join("");
       return optional ? '<details class="diagnostic-group"><summary>' + escapeHtml(group.title) + '</summary>' + rows + '</details>'
         : '<div class="diagnostic-group"><h3>' + escapeHtml(group.title) + '</h3>' + rows + '</div>';
@@ -1084,6 +1121,8 @@ class StarkSolarPowerPanel extends HTMLElement {
       .diagnostic-row { min-height:44px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-top:1px solid var(--divider-color); padding:8px 2px; }
       .diagnostic-row span { font-size:13px; min-width:0; }
       .diagnostic-row strong { font-size:13px; text-align:right; max-width:52%; overflow-wrap:anywhere; }
+      .cloud-supplement-row, .cloud-supplement-row strong { color:var(--secondary-text-color); }
+      .cloud-supplement-row small { display:block; font-size:12px; line-height:16px; font-weight:400; margin-top:3px; }
       .diagnostic-row.is-unavailable strong { color:var(--error-color, #d32f2f); }
       .history-metrics { display:grid; gap:7px; }
       .history-link { min-height:52px; width:100%; border:1px solid var(--divider-color); border-radius:14px; background:transparent; color:var(--primary-text-color); display:grid; grid-template-columns:28px 1fr auto 22px; align-items:center; gap:7px; padding:8px 10px; text-align:left; font:inherit; }
@@ -9408,7 +9447,7 @@ if (Panel && !Panel.prototype.__starkUiV098) {
 // BEGIN custom_components/stark_solarpower/frontend/stark-solarpower-panel-v099.js
 (() => {
 const Panel = customElements.get("stark-solarpower-panel");
-const UI_VERSION = "0.9.11-beta011";
+const UI_VERSION = "0.9.11-beta012";
 
 if (Panel) {
   Panel.prototype._headerVersionLabelV090 = function () {

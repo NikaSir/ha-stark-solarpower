@@ -148,3 +148,42 @@ entities' state and event_type with the panel, including restored events
 after restart, device switching, unavailable entities and a real or naturally
 observed source transition. Confirm history is not mistaken for current
 health. Mobile layout and actions require real Companion app acceptance.
+
+## D005: hourly display-only cloud supplement (beta019 / UI beta012)
+
+Owner proposal: retain cloud-only diagnostic values in gray even when old.
+The default Hybrid primary transport/failover semantics remain D004. This
+candidate must not be installed during the existing beta018 acceptance window.
+
+- The existing detail endpoint `queryDeviceLastData` is read by a separate
+  background task, sequentially per configured PN. First eligible read is
+  after local observations are established; subsequent attempts (including
+  failures) are gated for at least 3,600 s per PN. No manual refresh bypass.
+  With both UPS healthy, nominally 48 detail calls per 24 h; authentication,
+  API transport selection and auth retry can add HTTP requests. This is not a
+  measured vendor quota. No extra primary/discovery requests are introduced.
+- When either local observation fails, cancel any running supplementary
+  query before fallback; skip supplementary polling until both local
+  observations are accepted. Primary fallback retains its former limits.
+  Local and Cloud modes keep their former behavior.
+- Allowlist: positive/negative DC bus, PFC/ambient/charger temperatures,
+  protocol, battery piece/group metadata (vendor RAW, distinct from
+  unverified NUT packs), input/output relay, inverter, DC-DC, PFC status.
+  NUT overlaps (including provisional SOC, runtime, current, temperature and
+  firmware) are rejected regardless of current value or freshness.
+- Store only allowlisted per-field values and receipt timestamps, last
+  attempt and a sanitized error in a config-entry-scoped HA Store. On
+  partial/failing response retain previously received fields unchanged; on
+  restart restore valid cached fields and remaining hourly throttle. Receipt
+  time is HA's time of successful response, not device measurement time.
+- Expose cache via existing data_stale attributes, independently of live
+  freshness/connection; no changes to legacy sensors, event entities,
+  registry, services, automations, or historical data. Gray diagnostics
+  keep the timestamp and show absence explicitly; no state validity is
+  inferred from an old service value. Cache is never used in alarms.
+- Local tests cover whitelist, zero/false, partial responses, failed attempts,
+  peer isolation, persistence and gate restoration, cancellation before
+  primary fallback, Local no cloud, UI gray cache after 8 days and after
+  source loss. Live HA integration and vendor response coverage remain
+  separate installation/acceptance gates; rollback to beta018 leaves its
+  entity contracts unchanged and ignores the new entry-scoped cache.

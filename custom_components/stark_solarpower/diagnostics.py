@@ -47,6 +47,8 @@ async def async_get_config_entry_diagnostics(
                 "data_stale": is_data_stale(snapshot),
                 "fetched_at": snapshot.fetched_at.isoformat() if snapshot.source != "none" else None,
                 "source": snapshot.source,
+                "cloud_supplement": (coordinator.supplement.panel(pn)
+                    if snapshot.connection_mode == "hybrid" else None),
                 "local_connected": snapshot.local_connected,
                 "cloud_connected": snapshot.cloud_connected,
                 "local_observed_at": snapshot.local_observed_at.isoformat() if snapshot.local_observed_at else None,

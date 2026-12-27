@@ -118,7 +118,7 @@ class StarkSolarPowerBinarySensor(StarkSolarPowerEntity, BinarySensorEntity):
         ):
             return None
         observation = snapshot.local_observed_at
-        return {
+        attrs = {
             "source": snapshot.source,
             "connection_mode": snapshot.connection_mode,
             "local_connected": snapshot.local_connected,
@@ -129,6 +129,9 @@ class StarkSolarPowerBinarySensor(StarkSolarPowerEntity, BinarySensorEntity):
             "local_panel_values": local_panel_values(snapshot),
             "cloud_error": snapshot.cloud_error,
         }
+        if snapshot.connection_mode == "hybrid":
+            attrs["cloud_supplement"] = self.coordinator.supplement.panel(self.device.pn)
+        return attrs
 
     @property
     def is_on(self) -> bool | None:

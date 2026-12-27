@@ -71,6 +71,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Telemetry remains useful even when this frontend build cannot register.
         _LOGGER.warning("Cannot register Stark SolarPower UPS panel: %s", err)
 
+    if isinstance(coordinator, StarkLocalCoordinator):
+        await coordinator.async_load_supplement()
     await coordinator.async_config_entry_first_refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -80,6 +82,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a Stark SolarPower config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        if isinstance(entry.runtime_data, StarkLocalCoordinator):
+            await entry.runtime_data.async_stop_supplement()
         domain_data = hass.data.setdefault(DOMAIN, {})
         entry_ids = domain_data.get(PANEL_ENTRY_IDS)
         if isinstance(entry_ids, set):

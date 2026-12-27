@@ -13,6 +13,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .api import SolarPowerAuthError, SolarPowerError, StarkDeviceSnapshot, StarkSolarPowerApi
+from .cloud_supplement import CloudSupplement, SUPPLEMENT_INTERVAL
+from .extended import async_get_extended_values
 from .const import DOMAIN, LOCAL_STALE_AFTER, LOCAL_UPDATE_INTERVAL, MANUAL_REFRESH_COOLDOWN_SECONDS
 from .helpers import is_live_sample
 from .local_nut import NutBackend, NutObservation, NutPollResult
@@ -28,9 +30,8 @@ class StarkLocalCoordinator(DataUpdateCoordinator[dict[str, StarkDeviceSnapshot]
     """Keep local observations independent from optional cloud fallback.
 
     Only the explicitly selected hybrid mode receives a cloud client. One
-    fallback call per round, per-device rate/backoff, no detailed-cloud polling,
-    and never merge values from different timestamps/sources. No separate
-    background tasks: HA owns scheduling, and unload cancels polling normally.
+    fallback call per round, per-device rate/backoff and no mixed-source live
+    snapshots. An independent hourly, display-only cache is optional in Hybrid.
     """
 
     def __init__(
@@ -60,12 +61,98 @@ class StarkLocalCoordinator(DataUpdateCoordinator[dict[str, StarkDeviceSnapshot]
         self._last_manual_refresh = float("-inf")
         self._manual_refresh_lock = asyncio.Lock()
         # The existing event/diagnostic contracts use these fields. No
-        # detailed cloud telemetry is queried in hybrid/local mode.
+        # legacy detailed cloud telemetry is populated in hybrid/local mode.
         self.extended_values: dict = {}
         self.extended_errors: dict = {}
         self.extended_fetched_at: dict = {}
         self.extended_attempted_at: dict = {}
         self._extended_failures: dict = {}
+        self.supplement = CloudSupplement(set(self.devices))
+        self._supplement_due: dict[str, float] = {}
+        self._supplement_task: asyncio.Task | None = None
+        self._supplement_store = None
+        self._supplement_stopped = False
+        self._entry = entry
+        self._hass = hass
+
+    async def async_load_supplement(self) -> None:
+        """Restore only the separate Hybrid presentation cache."""
+        if self.api is None:
+            return
+        from homeassistant.helpers.storage import Store
+        self._supplement_store = Store(
+            self._hass, 1, f"{DOMAIN}.{self._entry.entry_id}.cloud_supplement",
+        )
+        try:
+            self.supplement.restore(await self._supplement_store.async_load(), datetime.now(UTC))
+        except Exception as exc:
+            _LOGGER.warning("Supplement cache load failed: %s", type(exc).__name__)
+        now = datetime.now(UTC)
+        monotonic = time.monotonic()
+        for pn, stamp in self.supplement.attempted_at.items():
+            elapsed = (now - datetime.fromisoformat(stamp)).total_seconds()
+            self._supplement_due[pn] = monotonic + max(0, SUPPLEMENT_INTERVAL - elapsed)
+
+    def _save_supplement(self) -> None:
+        if self._supplement_store is not None:
+            try:
+                self._supplement_store.async_delay_save(self.supplement.dump, 1)
+            except Exception as exc:
+                _LOGGER.warning("Supplement cache save scheduling failed: %s", type(exc).__name__)
+
+    async def _poll_supplement(self, due: list[str]) -> None:
+        """Sequential detail reads; no live values, timestamps or event changes."""
+        assert self.api is not None
+        for pn in due:
+            now = time.monotonic()
+            self._supplement_due[pn] = now + SUPPLEMENT_INTERVAL
+            self.supplement.begin(pn, datetime.now(UTC))
+            self._save_supplement()
+            try:
+                async with asyncio.timeout(_CLOUD_TIMEOUT):
+                    raw = await async_get_extended_values(self.api, self.devices[pn])
+                self.supplement.accept(pn, raw, datetime.now(UTC))
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # The signed request, response and error text may contain secrets.
+                self.supplement.errors[pn] = "request_failed"
+            finally:
+                self._save_supplement()
+
+    async def _cancel_supplement(self) -> None:
+        task = self._supplement_task
+        if task is not None:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self._supplement_task = None
+
+    async def async_stop_supplement(self) -> None:
+        """Stop the background poll before the config entry is unloaded."""
+        self._supplement_stopped = True
+        await self._cancel_supplement()
+        if self._supplement_store is not None:
+            try:
+                await self._supplement_store.async_save(self.supplement.dump())
+            except Exception as exc:
+                _LOGGER.warning("Supplement cache save failed: %s", type(exc).__name__)
+
+    def _schedule_supplement(self, now: float) -> None:
+        if self.api is None or self._supplement_stopped or now < self._account_retry_at:
+            return
+        if self._supplement_task is not None and not self._supplement_task.done():
+            return
+        due = [pn for pn in self.devices if now >= self._supplement_due.get(pn, 0)]
+        if due:
+            coro = self._poll_supplement(due)
+            if self._entry is not None:
+                self._supplement_task = self._entry.async_create_background_task(
+                    self._hass, coro, f"{DOMAIN} hourly cloud supplement",
+                )
+            else:
+                self._supplement_task = asyncio.create_task(coro)
+
 
     async def async_manual_refresh(self) -> bool:
         """Refresh local measurements; never bypass the cloud fallback throttle."""
@@ -167,8 +254,10 @@ class StarkLocalCoordinator(DataUpdateCoordinator[dict[str, StarkDeviceSnapshot]
                 continue
             failures[pn] = result.error or "no_valid_local_observation"
 
-        # No cloud client is created or used in local mode. Hybrid intentionally
-        # ignores cloud fields while local observations are accepted.
+        # Fallback takes priority: cancel any ongoing optional detail request
+        # before the primary cloud request, never run them concurrently.
+        if failures:
+            await self._cancel_supplement()
         monotonic = time.monotonic()
         if self.api is not None and monotonic >= self._account_retry_at:
             due = sorted(
@@ -198,6 +287,9 @@ class StarkLocalCoordinator(DataUpdateCoordinator[dict[str, StarkDeviceSnapshot]
                     cloud_connected=self._cloud_connected.get(pn),
                     cloud_error=self._cloud_errors.get(pn),
                 )
+        if not failures:
+            self._schedule_supplement(monotonic)
+
         # Keep the configured inventory even when neither transport succeeds.
         # This allows cold startup without WAN or a ready NUT server; no old
         # cached readings or fake timestamps become available.
